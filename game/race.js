@@ -210,9 +210,10 @@
     { name: "粉粉", color: "#ef6fae", shell: "#9c3565", grid: 5900, lane: 0, pace: 0.97 },
   ];
 
-  function createRace() {
+  function createRace(options = {}) {
     return {
       phase: "ready",            // ready | countdown | running | finished
+      multiplayer: Boolean(options.multiplayer),
       position: 1600,
       playerX: 0,
       speed: 0,
@@ -226,7 +227,9 @@
       surface: "road",
       shortcutUsed: false,
       finishPosition: null,
-      rivals: RIVAL_DEFS.map((d) => ({ ...d, position: d.grid, x: d.lane, speed: 0, finishedMs: null })),
+      // Same-race snails arrive from the room server, never from local AI.
+      rivals: options.multiplayer ? []
+        : RIVAL_DEFS.map((d) => ({ ...d, position: d.grid, x: d.lane, speed: 0, finishedMs: null })),
     };
   }
 
@@ -309,9 +312,12 @@
       speed -= 1500 * dt;
     speed = clamp(speed, 0, BOOST_SPEED);
 
-    /* Rival contact: you cannot drive through another snail */
-    let rivals = state.rivals.map((r) => stepRival(r, dt, state.position, state.elapsedMs));
-    for (const r of rivals) {
+    /* Rival contact: you cannot drive through another snail.  In a room the
+       other snails are real people interpolated by multiplayer.js, so this
+       physics step neither moves them nor lets network jitter brake you. */
+    let rivals = state.multiplayer ? state.rivals
+      : state.rivals.map((r) => stepRival(r, dt, state.position, state.elapsedMs));
+    for (const r of state.multiplayer ? [] : rivals) {
       if (Math.abs(r.position - state.position) < 620 && Math.abs(r.x - playerX) < 0.34) {
         if (speed > r.speed) speed = Math.max(r.speed * 0.99, speed - 6500 * dt);
         playerX = clamp(playerX + Math.sign(playerX - r.x || 1) * 1.6 * dt, -2.6, 3.1);
@@ -339,7 +345,8 @@
       shortcutUsed: state.shortcutUsed || surface === "shortcut",
       phase: finished ? "finished" : "running",
     };
-    if (finished) next.finishPosition = racePosition(next);
+    // Formal same-race placings are Issue #9, decided by the server.
+    if (finished && !state.multiplayer) next.finishPosition = racePosition(next);
     return next;
   }
 

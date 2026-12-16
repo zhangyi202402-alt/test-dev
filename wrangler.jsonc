@@ -1,0 +1,28 @@
+{
+  // Issue #8 local-first configuration. No account_id, database_id, route or
+  // other real Cloudflare identifier belongs in this repository yet: the
+  // user has not confirmed registering, deploying or pricing.
+  // Current declarative Durable Object exports (not legacy migrations):
+  // https://developers.cloudflare.com/durable-objects/get-started/
+  "name": "turbo-racing-league",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "./game",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROOMS",
+        "class_name": "RaceRoom"
+      }
+    ]
+  },
+  "exports": {
+    "RaceRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}

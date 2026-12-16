@@ -466,6 +466,11 @@
           bob: Math.sin(clock * 10 + rival.grid) * 2, phase: rival.grid,
           stripe: "#f6f3e8",
         });
+        if (state.multiplayer && rival.name && size > 24) {
+          const label = rival.connected === false ? `${rival.name} · 断线` : rival.name;
+          text(label, p.x + rival.x * p.w, p.y - size * 1.08,
+            clamp(size * 0.22, 11, 20), "#ffffff", "center", 900);
+        }
       }
     }
 
@@ -560,9 +565,15 @@
     roundRect(pad - 8, pad + 14, big * 1.75, big * 1.42, 16, "rgba(8,30,20,.52)");
     roundRect(W - pad - big * 1.62, pad + 14, big * 1.7, big * 1.42, 16, "rgba(8,30,20,.52)");
     roundRect(W / 2 - big * 1.05, pad + 18, big * 2.1, big * 0.78, 14, "rgba(8,30,20,.52)");
-    text(`${R.racePosition(state)}`, pad + big * 0.42, pad + big * 0.62, big, "#ffffff", "center", 900);
-    text(`/ 6`, pad + big * 1.02, pad + big * 0.78, big * 0.42, "rgba(255,255,255,.85)", "left", 800);
-    text("名次", pad + big * 0.42, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
+    if (state.multiplayer) {
+      // Live room size only; formal placings belong to Issue #9.
+      text(`${state.rivals.length + 1}`, pad + big * 0.42, pad + big * 0.62, big, "#ffffff", "center", 900);
+      text("人同局", pad + big * 0.42, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
+    } else {
+      text(`${R.racePosition(state)}`, pad + big * 0.42, pad + big * 0.62, big, "#ffffff", "center", 900);
+      text(`/ 6`, pad + big * 1.02, pad + big * 0.78, big * 0.42, "rgba(255,255,255,.85)", "left", 800);
+      text("名次", pad + big * 0.42, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
+    }
 
     text(fmt(state.elapsedMs), W / 2, pad + 42, clamp(big * 0.62, 24, 42), "#ffffff", "center", 900);
 
@@ -576,7 +587,7 @@
       : state.surface === "shortcut" ? "木板桥近道！"
       : state.boostSeconds > 0 ? "加速！"
       : state.drifting && state.driftCharge >= 0.65 ? "松开漂移冲刺！" : "";
-    if (note) text(note, W / 2, H * 0.17, clamp(Math.min(W, H) * 0.045, 18, 34),
+    if (note) text(note, W / 2, H * (state.multiplayer ? 0.25 : 0.17), clamp(Math.min(W, H) * 0.045, 18, 34),
       state.surface === "grass" ? "#ffd166" : "#3dff9a", "center", 900);
 
     if (state.phase === "countdown") {
@@ -595,8 +606,15 @@
   function syncOverlay() {
     if (state.phase === shownPhase) return;
     shownPhase = state.phase;
-    document.getElementById("hint").style.display = state.phase === "running" ? "" : "none";
-    if (state.phase === "ready") {
+    const hint = document.getElementById("hint");
+    hint.style.display = state.phase === "running" ? "" : "none";
+    hint.textContent = state.multiplayer
+      ? "← / → 或 A / D 转向 · 空格漂移/刹车"
+      : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始";
+    if (state.phase === "ready" && state.multiplayer) {
+      overlay.hidden = true;       // the room lobby panel owns this screen
+      statusEl.textContent = "在房间大厅等待开始";
+    } else if (state.phase === "ready") {
       overlay.hidden = false;
       overlayCard.innerHTML = `
         <p class="kicker">花园大奖赛 · 一条赛道 · 6 只蜗牛</p>
@@ -613,7 +631,8 @@
     } else if (state.phase === "finished") {
       overlay.hidden = false;
       const place = state.finishPosition || R.racePosition(state);
-      const medal = ["冠军！花园里最快的蜗牛", "第二名，就差一个弯", "第三名，站上花盆领奖台"][place - 1]
+      const medal = state.multiplayer ? "冲过终点！"
+        : ["冠军！花园里最快的蜗牛", "第二名，就差一个弯", "第三名，站上花盆领奖台"][place - 1]
         || `第 ${place} 名完赛`;
       overlayCard.innerHTML = `
         <p class="kicker">到达终点</p>
@@ -623,7 +642,8 @@
           <span>绿色加速箭头 <b>${state.boostsHit.length} / 4</b></span>
           <span>木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>
         </div>`;
-      startButton.hidden = true; restartButton.hidden = false;
+      startButton.hidden = true;
+      restartButton.hidden = Boolean(state.multiplayer);
       statusEl.textContent = `到达终点，用时 ${fmt(state.elapsedMs)} 秒`;
     } else {
       overlay.hidden = true;
@@ -661,10 +681,11 @@
   const keys = { ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right",
     d: "right", D: "right", " ": "drift" };
   window.addEventListener("keydown", (event) => {
-    if ((event.key === "Enter" || event.key === " ") && state.phase === "ready") {
+    if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+    if (!state.multiplayer && (event.key === "Enter" || event.key === " ") && state.phase === "ready") {
       event.preventDefault(); begin(); state = R.startRace(state); return;
     }
-    if (event.key === "r" || event.key === "R") { begin(); state = R.startRace(R.restartRace()); return; }
+    if (!state.multiplayer && (event.key === "r" || event.key === "R")) { begin(); state = R.startRace(R.restartRace()); return; }
     const control = keys[event.key];
     if (!control) return;
     event.preventDefault(); active.add(`key:${control}`);
@@ -716,7 +737,11 @@
     clock = 4.2;
     if (params.has("still")) { render(); syncOverlay(); }
   }
-  window.TurboGame = { get state() { return state; }, set state(v) { state = v; shownPhase = ""; } };
+  window.TurboGame = {
+    get state() { return state; },
+    set state(v) { state = v; shownPhase = ""; },
+    begin,
+  };
   if (!params.has("still")) requestAnimationFrame(frame);
   else { render(); syncOverlay(); }
 })();
