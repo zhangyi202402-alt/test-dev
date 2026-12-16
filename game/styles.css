@@ -226,3 +226,10 @@ kbd {
   .race-panel { padding: 12px; }
   button { font-size: .98rem; }
 }
+
+.race-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.race-actions button { min-height: 56px; }
+#start-button { border-color: var(--green); background: var(--green); color: #fff; }
+#start-button:disabled { opacity: .45; }
+.control-buttons button, .track-frame { touch-action: none; user-select: none; -webkit-user-select: none; }
+.control-buttons button:active { transform: translateY(2px); filter: brightness(.96); }

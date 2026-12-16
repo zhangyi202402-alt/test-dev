@@ -65,13 +65,11 @@ class GamePageTests(unittest.TestCase):
         for unconfirmed in ("虚拟摇杆", "倾斜转向", "攻击道具", "氮气"):
             self.assertNotIn(unconfirmed, self.visible_text)
 
-    def test_scope_is_page_only(self):
-        self.assertEqual([], self.tags("script"))
-        buttons = self.tags("button")
-        self.assertEqual(3, len(buttons))
-        self.assertTrue(all("disabled" in button for button in buttons))
+    def test_scope_is_one_local_race(self):
+        self.assertEqual(["race.js", "app.js"], [x.get("src") for x in self.tags("script")])
+        self.assertEqual(5, len(self.tags("button")))
         lowered = self.html.lower()
-        for out_of_scope in ("websocket", "localstorage", "排行榜", "房间码", "开始比赛"):
+        for out_of_scope in ("websocket", "localstorage", "排行榜", "房间码"):
             self.assertNotIn(out_of_scope, lowered)
 
     def test_no_external_or_copyrighted_assets(self):

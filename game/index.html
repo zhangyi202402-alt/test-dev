@@ -13,7 +13,7 @@
       <p class="eyebrow">网页小游戏</p>
       <h1>极速蜗牛</h1>
     </div>
-    <p class="status">赛道预览</p>
+    <p class="status" id="race-time">0.00 秒 · 0%</p>
   </header>
 
   <main class="layout">
@@ -36,7 +36,7 @@
           </g>
 
           <path class="track-edge" d="M105 455 C105 350 260 385 300 300 C340 215 190 190 230 110 C265 40 420 65 500 105 C590 150 690 75 790 115 C885 153 850 285 760 320 C680 351 620 300 555 340 C480 386 540 470 650 465 L850 455"></path>
-          <path class="track-surface" d="M105 455 C105 350 260 385 300 300 C340 215 190 190 230 110 C265 40 420 65 500 105 C590 150 690 75 790 115 C885 153 850 285 760 320 C680 351 620 300 555 340 C480 386 540 470 650 465 L850 455"></path>
+          <path id="race-path" class="track-surface" d="M105 455 C105 350 260 385 300 300 C340 215 190 190 230 110 C265 40 420 65 500 105 C590 150 690 75 790 115 C885 153 850 285 760 320 C680 351 620 300 555 340 C480 386 540 470 650 465 L850 455"></path>
           <path class="track-center" d="M105 455 C105 350 260 385 300 300 C340 215 190 190 230 110 C265 40 420 65 500 105 C590 150 690 75 790 115 C885 153 850 285 760 320 C680 351 620 300 555 340 C480 386 540 470 650 465 L850 455"></path>
           <path class="shortcut" d="M505 112 C565 190 545 275 560 338"></path>
 
@@ -61,7 +61,7 @@
             <text x="578" y="232">近道</text>
           </g>
 
-          <g class="snail" transform="translate(92 414)" aria-hidden="true">
+          <g id="snail" class="snail" transform="translate(92 414)" aria-hidden="true">
             <path class="snail-body" d="M5 48 C35 28 72 30 94 18 C108 10 122 18 118 32 C115 45 98 48 84 50 L18 56 C5 57-2 53 5 48z"></path>
             <circle class="snail-shell" cx="45" cy="25" r="29"></circle>
             <path class="snail-spiral" d="M45 25 m-18 0 a18 18 0 1 1 18 18 a12 12 0 1 1-12-12 a6 6 0 1 1 6 6"></path>
@@ -76,12 +76,16 @@
       <section id="controls" class="controls" aria-labelledby="controls-title">
         <div class="controls-heading">
           <h2 id="controls-title">操作区域</h2>
-          <span>比赛操作将在下一阶段接入</span>
+          <span id="race-status" aria-live="polite">准备好后开始比赛</span>
         </div>
-        <div class="control-buttons" aria-label="操作区域预览">
-          <button type="button" disabled aria-label="左转"><span aria-hidden="true">←</span>左转</button>
-          <button class="drift-button" type="button" disabled>漂移</button>
-          <button type="button" disabled aria-label="右转">右转<span aria-hidden="true">→</span></button>
+        <div class="control-buttons" aria-label="比赛操作">
+          <button type="button" data-control="left" aria-label="左转"><span aria-hidden="true">←</span>左转</button>
+          <button class="drift-button" type="button" data-control="drift">漂移</button>
+          <button type="button" data-control="right" aria-label="右转">右转<span aria-hidden="true">→</span></button>
+        </div>
+        <div class="race-actions">
+          <button id="start-button" type="button">开始比赛</button>
+          <button id="restart-button" type="button">重新开始</button>
         </div>
       </section>
     </section>
@@ -113,5 +117,7 @@
       </section>
     </aside>
   </main>
+  <script src="race.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
