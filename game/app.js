@@ -566,7 +566,7 @@
     roundRect(W - pad - big * 1.62, pad + 14, big * 1.7, big * 1.42, 16, "rgba(8,30,20,.52)");
     roundRect(W / 2 - big * 1.05, pad + 18, big * 2.1, big * 0.78, 14, "rgba(8,30,20,.52)");
     if (state.multiplayer) {
-      // Live room size only; formal placings belong to Issue #9.
+      // Live room size only; the HUD never guesses a formal placing.
       text(`${state.rivals.length + 1}`, pad + big * 0.42, pad + big * 0.62, big, "#ffffff", "center", 900);
       text("人同局", pad + big * 0.42, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
     } else {
@@ -628,11 +628,16 @@
         <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。</p>`;
       startButton.hidden = false; restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
+    } else if (state.phase === "finished" && state.multiplayer) {
+      // multiplayer.js owns this screen: waiting for the server, then its
+      // frozen results.  A local crossing is not a placing yet, and a
+      // snail the server stopped at the deadline never reached the line.
+      overlay.hidden = true;
+      statusEl.textContent = "正式名次以服务器结算为准";
     } else if (state.phase === "finished") {
       overlay.hidden = false;
       const place = state.finishPosition || R.racePosition(state);
-      const medal = state.multiplayer ? "冲过终点！"
-        : ["冠军！花园里最快的蜗牛", "第二名，就差一个弯", "第三名，站上花盆领奖台"][place - 1]
+      const medal = ["冠军！花园里最快的蜗牛", "第二名，就差一个弯", "第三名，站上花盆领奖台"][place - 1]
         || `第 ${place} 名完赛`;
       overlayCard.innerHTML = `
         <p class="kicker">到达终点</p>
@@ -643,7 +648,7 @@
           <span>木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>
         </div>`;
       startButton.hidden = true;
-      restartButton.hidden = Boolean(state.multiplayer);
+      restartButton.hidden = false;
       statusEl.textContent = `到达终点，用时 ${fmt(state.elapsedMs)} 秒`;
     } else {
       overlay.hidden = true;

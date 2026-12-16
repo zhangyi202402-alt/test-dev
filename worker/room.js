@@ -1,5 +1,6 @@
 /*
- * Authoritative room rules for one Turbo Racing League race (Issue #8).
+ * Authoritative room rules for one Turbo Racing League race
+ * (same-race rooms, Issue #8; placings and settlement, Issue #9).
  *
  * This module is deliberately free of Cloudflare, WebSocket and DOM APIs:
  * the Durable Object in index.js owns connections and storage, and calls
@@ -15,9 +16,18 @@
  * mid-race progress restored, and a dropped connection may return to the
  * same race for about 10 seconds before it counts as an exit.
  *
- * Not here, on purpose: formal placings / race-end settlement (#9), the
- * shared leaderboard (#10) and publishing (#11).  `finishedAt` only records
- * when the server first saw a snail cross the line; nothing ranks anyone.
+ * Settlement (#9) is server-only and frozen.  Placings follow the server
+ * millisecond each crossing was received (`finishedAt`); the same
+ * millisecond ties.  The race ends as soon as everyone has finished or
+ * left, or 60 seconds after the first crossing -- the deadline instant
+ * itself still counts, exactly like the reconnect window, and the first
+ * millisecond past it settles the race as of the deadline.  Snails that
+ * never arrived sit behind every finisher, furthest first (equal progress
+ * ties), labelled left or did-not-finish; leaving after crossing keeps
+ * the finish.  Results live in this room for this race only.
+ *
+ * Not here, on purpose: any saved or shared leaderboard (#10) and
+ * publishing (#11).
  *
  * Trust model: clients drive their own snail locally (game/race.js) and
  * report progress, so the server does not re-simulate physics.  It does
@@ -28,6 +38,7 @@
 
 export const COUNTDOWN_MS = 3000;
 export const RECONNECT_WINDOW_MS = 10000;
+export const FINISH_WAIT_MS = 60000;          // after the first crossing
 export const MIN_PROGRESS_INTERVAL_MS = 40;   // clients send ~every 100 ms
 export const MAX_PLAYERS = 12;                // abuse bound, not a game rule
 export const MAX_NICKNAME_CHARS = 12;
@@ -90,11 +101,14 @@ function uniqueNickname(room, wanted) {
 export function createRoom(code, now) {
   return {
     code,
-    phase: "lobby",            // lobby | countdown | running
+    phase: "lobby",            // lobby | countdown | running | finished
     raceNumber: 1,
     hostId: null,
     createdAt: now,
     startsAt: null,            // server time the countdown ends
+    finishDeadlineAt: null,    // first crossing + 60 s, inclusive
+    endedAt: null,             // when this race was decided
+    results: null,             // frozen placings, this race only
     players: [],
   };
 }
@@ -111,16 +125,25 @@ function promoteHostIfNeeded(room) {
 }
 
 /*
- * Time-based transitions, applied before every operation and from the
- * Durable Object alarm: countdown -> running, and disconnections older
- * than the reconnect window becoming exits (or leaving the lobby list).
+ * Rooms stored before Issue #9 have no result fields.  A race that was
+ * already running with a recorded crossing gets its deadline rebuilt from
+ * that crossing, so it settles by exactly the same rules as a new one.
  */
-export function tick(room, now) {
-  let changed = false;
-  if (room.phase === "countdown" && room.startsAt !== null && now >= room.startsAt) {
-    room.phase = "running";
-    changed = true;
+function ensureResultFields(room) {
+  if (room.finishDeadlineAt === undefined) room.finishDeadlineAt = null;
+  if (room.endedAt === undefined) room.endedAt = null;
+  if (room.results === undefined) room.results = null;
+  if (room.phase === "running" && room.finishDeadlineAt === null) {
+    const crossed = room.players.map((p) => p.finishedAt)
+      .filter((at) => at !== null && at !== undefined);
+    if (crossed.length)
+      room.finishDeadlineAt = Math.min(...crossed) + FINISH_WAIT_MS;
   }
+}
+
+/** Disconnections older than the reconnect window become exits. */
+function expireDisconnects(room, now) {
+  let changed = false;
   for (const player of [...room.players]) {
     if (player.connected || player.disconnectedAt === null || player.status !== "active")
       continue;
@@ -129,9 +152,88 @@ export function tick(room, now) {
     if (room.phase === "lobby") {
       room.players = room.players.filter((p) => p !== player);
     } else {
-      player.status = "left";           // exit / did not finish
+      player.status = "left";
       player.leftAt = player.disconnectedAt + RECONNECT_WINDOW_MS;
     }
+  }
+  return changed;
+}
+
+/*
+ * Freeze this race's placings.  Finishers by the server millisecond their
+ * crossing arrived, everyone else behind them by progress; ties share a
+ * competition rank (1, 1, 3) and join order only decides how a tie is
+ * listed.  Nothing after this -- late progress, exits, a late alarm --
+ * ever edits `results`; the next race clears them.
+ */
+function settleRace(room, endedAt) {
+  const entered = room.players.map((player, index) => ({ player, index }));
+  const finishers = entered.filter((e) => e.player.finishedAt !== null)
+    .sort((a, b) => a.player.finishedAt - b.player.finishedAt || a.index - b.index);
+  const rest = entered.filter((e) => e.player.finishedAt === null)
+    .sort((a, b) => b.player.position - a.player.position || a.index - b.index);
+  const tied = (a, b) => a.finishedAt !== null && b.finishedAt !== null
+    ? a.finishedAt === b.finishedAt
+    : a.finishedAt === null && b.finishedAt === null && a.position === b.position;
+  let rank = 1;
+  room.results = [...finishers, ...rest].map(({ player }, index, ordered) => {
+    if (index > 0 && !tied(ordered[index - 1].player, player)) rank = index + 1;
+    return {
+      playerId: player.id,
+      nickname: player.nickname,
+      colorIndex: player.colorIndex,
+      rank,
+      // Crossing the line outranks leaving afterwards.
+      outcome: player.finishedAt !== null ? "finished"
+        : player.status === "left" ? "left" : "dnf",
+      finishedAt: player.finishedAt,
+      elapsedMs: player.finishedAt !== null && room.startsAt !== null
+        ? player.finishedAt - room.startsAt : null,
+      position: player.position,
+      progress: Math.min(1, Math.max(0,
+        (player.position - START_Z) / (FINISH_Z - START_Z))),
+    };
+  });
+  room.phase = "finished";
+  room.endedAt = endedAt;
+  return true;
+}
+
+/** Everyone finished or left: decided when the last of them was. */
+function maybeSettle(room, now) {
+  if (room.phase !== "running" || !room.players.length
+      || !room.players.every((p) => p.finishedAt !== null || p.status === "left"))
+    return false;
+  const doneAt = room.players.map((p) => p.finishedAt ?? p.leftAt ?? now);
+  return settleRace(room, Math.max(room.startsAt ?? now, ...doneAt));
+}
+
+/*
+ * Time-based transitions, applied before every operation and from the
+ * Durable Object alarm: countdown -> running, disconnections older than
+ * the reconnect window becoming exits (or leaving the lobby list), and
+ * settlement.  The finish deadline is inclusive, like the reconnect
+ * window: a crossing at that exact millisecond counts, and the race is
+ * decided as of the deadline even if the alarm is delivered late, so a
+ * snail still inside its reconnect window then is a DNF, not an exit.
+ */
+export function tick(room, now) {
+  ensureResultFields(room);
+  let changed = false;
+  if (room.phase === "countdown" && room.startsAt !== null && now >= room.startsAt) {
+    room.phase = "running";
+    changed = true;
+  }
+  if (room.phase === "running" && room.finishDeadlineAt !== null
+      && now > room.finishDeadlineAt) {
+    expireDisconnects(room, room.finishDeadlineAt);
+    if (!maybeSettle(room, room.finishDeadlineAt))
+      settleRace(room, room.finishDeadlineAt);
+    changed = true;
+    expireDisconnects(room, now);   // presence catches up; results do not
+  } else {
+    changed = expireDisconnects(room, now) || changed;
+    if (maybeSettle(room, now)) changed = true;
   }
   if (changed) promoteHostIfNeeded(room);
   return changed;
@@ -139,8 +241,11 @@ export function tick(room, now) {
 
 /** Next server time at which tick() could change something, or null. */
 export function nextDeadline(room) {
+  ensureResultFields(room);
   const times = [];
   if (room.phase === "countdown" && room.startsAt !== null) times.push(room.startsAt);
+  if (room.phase === "running" && room.finishDeadlineAt !== null)
+    times.push(room.finishDeadlineAt + 1);
   for (const p of room.players)
     if (!p.connected && p.disconnectedAt !== null && p.status === "active")
       times.push(p.disconnectedAt + RECONNECT_WINDOW_MS + 1);
@@ -150,7 +255,9 @@ export function nextDeadline(room) {
 export function joinRoom(room, { nickname, playerId, resumeToken }, now) {
   tick(room, now);
   if (room.phase !== "lobby")
-    return fail("race_in_progress", "本局已经开始，不能中途加入；请等房主开下一局。");
+    return fail("race_in_progress", room.phase === "finished"
+      ? "本局已经结束，大家正在看名次；请等房主开下一局。"
+      : "本局已经开始，不能中途加入；请等房主开下一局。");
   const wanted = normalizeNickname(nickname);
   if (!wanted) return fail("bad_nickname", "请先填一个昵称。");
   if (room.players.length >= MAX_PLAYERS)
@@ -188,16 +295,22 @@ export function startRace(room, playerId, now) {
   });
   room.phase = "countdown";
   room.startsAt = now + COUNTDOWN_MS;
+  room.finishDeadlineAt = null;
+  room.endedAt = null;
+  room.results = null;
   return { ok: true, startsAt: room.startsAt };
 }
 
 export function recordProgress(room, playerId, update, now) {
-  tick(room, now);
+  tick(room, now);   // a millisecond past the deadline settles it first
   if (room.phase !== "running")
-    return fail("not_running", "比赛还没有开始，进度不算数。");
+    return fail("not_running", room.phase === "finished"
+      ? "本局已经结算，进度不再算数。" : "比赛还没有开始，进度不算数。");
   const player = room.players.find((p) => p.id === playerId);
   if (!player || player.status !== "active")
     return fail("not_in_race", "你不在本局里。");
+  if (player.finishedAt !== null)
+    return { ok: true, player, finishedNow: false, settled: false, unchanged: true };
   if (!update || !isFiniteNumber(update.position)
       || !isFiniteNumber(update.x) || !isFiniteNumber(update.speed))
     return fail("bad_progress", "进度数据不对。");
@@ -219,12 +332,18 @@ export function recordProgress(room, playerId, update, now) {
   player.x = x;
   player.speed = speed;
   player.lastProgressAt = now;
-  if (player.finishedAt === null && position >= FINISH_Z) player.finishedAt = now;
-  return { ok: true, player };
+  const finishedNow = position >= FINISH_Z;
+  if (finishedNow) {
+    player.finishedAt = now;   // the server millisecond it arrived
+    if (room.finishDeadlineAt === null)
+      room.finishDeadlineAt = now + FINISH_WAIT_MS;
+  }
+  return { ok: true, player, finishedNow, settled: maybeSettle(room, now) };
 }
 
 /** Socket dropped without a goodbye: the reconnect window starts now. */
 export function markDisconnected(room, playerId, now) {
+  ensureResultFields(room);
   const player = room.players.find((p) => p.id === playerId);
   if (!player || !player.connected) return { ok: false };
   player.connected = false;
@@ -249,8 +368,11 @@ export function exitRoom(room, playerId, now) {
   }
   player.connected = false;
   player.disconnectedAt = null;
+  // The last snail out can end the race; after settlement maybeSettle is
+  // a no-op, so leaving then never touches the frozen results.
+  const settled = maybeSettle(room, now);
   promoteHostIfNeeded(room);
-  return { ok: true, player };
+  return { ok: true, player, settled };
 }
 
 export function resumeRoom(room, { playerId, resumeToken }, now) {
@@ -267,9 +389,9 @@ export function resumeRoom(room, { playerId, resumeToken }, now) {
 }
 
 /*
- * Host opens the next race.  This is only "back to the lobby, everyone on
- * the grid again" so people who exited can join the next one; deciding
- * who won the last one is Issue #9.
+ * Host opens the next race, from the results or by calling off a race
+ * still running: back to the lobby, everyone still here on the grid
+ * again, last race's results gone, and people who exited can join afresh.
  */
 export function resetToLobby(room, playerId, now) {
   tick(room, now);
@@ -285,6 +407,9 @@ export function resetToLobby(room, playerId, now) {
   });
   room.phase = "lobby";
   room.startsAt = null;
+  room.finishDeadlineAt = null;
+  room.endedAt = null;
+  room.results = null;
   room.raceNumber += 1;
   promoteHostIfNeeded(room);
   return { ok: true };
@@ -303,6 +428,9 @@ export function snapshot(room, now) {
     raceNumber: room.raceNumber,
     hostId: room.hostId,
     startsAt: room.startsAt,
+    finishDeadlineAt: room.finishDeadlineAt,
+    endedAt: room.endedAt,
+    results: room.results ? room.results.map((r) => ({ ...r })) : null,
     serverNow: now,
     players: room.players.map(publicPlayer),
   };

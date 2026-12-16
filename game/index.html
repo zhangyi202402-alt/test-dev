@@ -72,7 +72,22 @@
     <button id="next-race" type="button" hidden>回大厅开下一局</button>
     <button id="leave-race" type="button">退出本局</button>
   </div>
+  <p id="race-notice" hidden></p>
   <p id="connection-banner" role="alert" hidden></p>
+
+  <section id="race-results" aria-labelledby="results-title" hidden>
+    <div class="room-heading">
+      <h2 id="results-title">本局名次</h2>
+      <span id="results-meta"></span>
+    </div>
+    <p id="results-summary"></p>
+    <ol id="results-list" aria-label="所有参赛朋友的名次"></ol>
+    <p id="results-status" role="status" aria-live="polite"></p>
+    <div class="room-row room-actions">
+      <button id="results-next" type="button">回大厅开下一局</button>
+      <button id="results-leave" class="quiet" type="button">离开房间</button>
+    </div>
+  </section>
 
   <script src="race.js"></script>
   <script src="app.js"></script>
