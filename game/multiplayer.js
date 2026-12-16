@@ -2,8 +2,9 @@
   "use strict";
 
   /*
-   * Same-race client (Issue #8).  The room server owns the phase, host,
-   * nicknames, countdown instant and accepted progress; this file only
+   * Same-race client (Issues #8 and #9).  The room server owns the phase,
+   * host, nicknames, countdown instant, accepted progress and the frozen
+   * placings; this file only
    * presents that state, drives the local snail through the existing
    * race.js physics, reports its progress about ten times a second and
    * interpolates the other real snails between server updates.
@@ -12,7 +13,9 @@
    * in web storage: a short network drop can therefore return to the same
    * race, while a refresh or closed page has no token and no saved
    * mid-race progress.  pagehide also tells the server it was an exit.
-   * Formal placings (#9) and a shared leaderboard (#10) are not here.
+   * Crossing locally only ever shows a waiting notice: placings are the
+   * server's frozen results, rendered as text, and a shared leaderboard
+   * (#10) is not here.
    */
 
   const R = window.TurboRace;
@@ -25,6 +28,10 @@
   const playerList = $("player-list"), lobbyStatus = $("lobby-status");
   const startButton = $("start-room"), bar = $("room-bar"), barText = $("room-bar-text");
   const nextButton = $("next-race"), banner = $("connection-banner");
+  const notice = $("race-notice"), resultsPanel = $("race-results");
+  const resultsMeta = $("results-meta"), resultsSummary = $("results-summary");
+  const resultsList = $("results-list"), resultsStatus = $("results-status");
+  const resultsNext = $("results-next");
 
   const COLORS = [
     ["#e85d3f", "#8f2f1c"], ["#3b82c4", "#1d4e79"], ["#9b5de5", "#5b2a86"],
@@ -44,7 +51,7 @@
   let reconnectAttempts = 0;
   let disconnectedSince = null;
   let raceKey = "";
-  let lastProgressSent = 0;
+  let lastFinishSent = null;
   let bannerTimer = null;
   const remotes = new Map();       // player id -> display snail + target
 
@@ -115,6 +122,85 @@
     return state;
   }
 
+  /* ---------------- server results ---------------- */
+  function formatElapsed(ms) {
+    const total = Math.max(0, Math.round(ms || 0));
+    const minutes = Math.floor(total / 60000);
+    const seconds = Math.floor(total % 60000 / 1000);
+    const millis = String(total % 1000).padStart(3, "0");
+    return minutes
+      ? `${minutes}:${String(seconds).padStart(2, "0")}.${millis}`
+      : `${seconds}.${millis} 秒`;
+  }
+  const rankLabel = (result, results) =>
+    results.filter((r) => r.rank === result.rank).length > 1
+      ? `并列第 ${result.rank} 名` : `第 ${result.rank} 名`;
+  const resultDetail = (result) => result.outcome === "finished"
+    ? formatElapsed(result.elapsedMs)
+    : `${result.outcome === "left" ? "已退出" : "未完赛"} · ${(result.progress * 100).toFixed(1)}%`;
+
+  function renderResults() {
+    const results = room.results || [];
+    resultsMeta.textContent = `房间 ${room.code} · 第 ${room.raceNumber} 局 · 服务器结算`;
+    const mine = results.find((r) => r.playerId === me.id);
+    resultsSummary.textContent = mine
+      ? `你${rankLabel(mine, results)} · ${resultDetail(mine)}` : "";
+    // Nicknames are other people's text: DOM nodes and textContent only.
+    resultsList.replaceChildren(...results.map((result) => {
+      const item = document.createElement("li");
+      if (result.playerId === me.id) item.className = "me";
+      item.value = result.rank;
+      const rank = document.createElement("span");
+      rank.className = "rank";
+      rank.textContent = rankLabel(result, results);
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = COLORS[result.colorIndex % COLORS.length][0];
+      const name = document.createElement("span");
+      name.textContent = result.playerId === me.id
+        ? `${result.nickname}（你）` : result.nickname;
+      const who = document.createElement("span");
+      who.className = "who";
+      who.append(dot, name);
+      const detail = document.createElement("span");
+      detail.className = "detail";
+      detail.textContent = resultDetail(result);
+      item.append(rank, who, detail);
+      return item;
+    }));
+    resultsNext.hidden = !isHost();
+    resultsStatus.textContent = isHost()
+      ? "你是房主，可以回大厅开下一局；退出的人下一局可以重新加入。"
+      : "等房主回大厅开下一局。";
+  }
+
+  let noticeText = "";
+  function updateNotice() {
+    const mine = room && me ? room.players.find((p) => p.id === me.id) : null;
+    const localFinished = game.state.multiplayer && game.state.phase === "finished";
+    let text = "";
+    if (room && me && room.phase === "running") {
+      const remaining = room.finishDeadlineAt
+        ? Math.max(0, Math.ceil((room.finishDeadlineAt - serverNow()) / 1000)) : null;
+      if (localFinished && !(mine && mine.finishedAt))
+        text = "已冲过终点，正在等服务器确认…正式名次以服务器结算为准。";
+      else if (mine && mine.finishedAt)
+        text = remaining === null
+          ? "服务器已记录你的完赛时间，等待其他朋友…"
+          : `服务器已记录你的完赛时间，等待其他朋友…最多再等 ${remaining} 秒。`;
+      else if (remaining !== null)
+        text = `已有人冲过终点 · 最多再等 ${remaining} 秒`;
+    }
+    if (text !== noticeText) {
+      noticeText = text;
+      notice.textContent = text;
+      notice.hidden = !text;
+    }
+    document.body.classList.toggle("no-race-controls", Boolean(room && me
+      && (room.phase === "finished"
+        || (room.phase === "running" && (localFinished || (mine && mine.finishedAt))))));
+  }
+
   /* ---------------- room presentation ---------------- */
   function renderRoom() {
     if (!room || !me) return;
@@ -140,17 +226,22 @@
 
     const mine = room.players.find((p) => p.id === me.id);
     if (room.phase === "lobby") {
-      panel.hidden = false; entry.hidden = true; lobby.hidden = false; bar.hidden = true;
+      panel.hidden = false; entry.hidden = true; lobby.hidden = false;
+      bar.hidden = true; resultsPanel.hidden = true;
       startButton.hidden = !isHost();
       lobbyStatus.textContent = isHost()
         ? `你是房主，昵称「${mine.nickname}」。朋友到齐后点开始；开局后不能中途加入。`
         : `你的昵称「${mine.nickname}」。等房主开始，倒计时 3 秒。`;
+    } else if (room.phase === "finished") {
+      panel.hidden = true; bar.hidden = true; resultsPanel.hidden = false;
+      renderResults();
     } else {
-      panel.hidden = true; bar.hidden = false;
+      panel.hidden = true; bar.hidden = false; resultsPanel.hidden = true;
       const active = room.players.filter((p) => p.status === "active").length;
       barText.textContent = `房间 ${room.code} · 第 ${room.raceNumber} 局 · ${active} 人同局`;
       nextButton.hidden = !isHost();
     }
+    updateNotice();
   }
 
   function applyRoom(next) {
@@ -181,6 +272,18 @@
         }
         syncRemotes(false);
       }
+    } else if (room.phase === "finished") {
+      if (!game.state.multiplayer || game.state.phase === "ready") freshLocalRace("finished");
+      else syncRemotes(true);
+      // The server's frozen snail, not wherever local physics got to
+      // while the settlement was in flight; app.js shows no solo card.
+      game.state.phase = "finished";
+      game.state.position = mine.position;
+      game.state.playerX = mine.x;
+      game.state.speed = 0;
+      const result = (room.results || []).find((r) => r.playerId === me.id);
+      if (result && result.elapsedMs !== null) game.state.elapsedMs = result.elapsedMs;
+      else if (room.endedAt && room.startsAt) game.state.elapsedMs = room.endedAt - room.startsAt;
     }
     renderRoom();
   }
@@ -190,6 +293,8 @@
     room = null; me = null; resumeToken = null; pending = null; raceKey = "";
     remotes.clear();
     banner.hidden = true; bar.hidden = true;
+    resultsPanel.hidden = true; notice.hidden = true; noticeText = "";
+    document.body.classList.remove("no-race-controls");
     panel.hidden = false; entry.hidden = false; lobby.hidden = true;
     messageEl.textContent = message;
     setBusy(false);
@@ -327,10 +432,11 @@
   });
   startButton.addEventListener("click", () => send({ type: "start" }));
   nextButton.addEventListener("click", () => {
-    if (game.state.phase === "running"
+    if (room && room.phase !== "finished"
         && !confirm("本局还在跑，确定回大厅开下一局吗？")) return;
     send({ type: "reset" });
   });
+  resultsNext.addEventListener("click", () => send({ type: "reset" }));
 
   function exit(message = "") {
     intentionalClose = true;
@@ -342,6 +448,7 @@
   $("leave-room").addEventListener("click", () => exit());
   $("leave-race").addEventListener("click", () =>
     exit("你已退出本局；中间进度不保留，等房主开下一局后再加入。"));
+  $("results-leave").addEventListener("click", () => exit("你已离开房间。"));
 
   [nicknameEl, codeEl].forEach((input) => input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
@@ -365,9 +472,15 @@
     const state = game.state;
     if (!state.multiplayer || !["running", "finished"].includes(state.phase)) return;
     if (!["countdown", "running"].includes(room.phase)) return;
+    const mine = room.players.find((p) => p.id === me.id);
+    if (mine && mine.finishedAt) return;   // server has the crossing
     const now = Date.now();
-    if (state.phase === "finished" && now - lastProgressSent < 1000) return;
-    lastProgressSent = now;
+    // The crossing goes out at once -- its server millisecond is the
+    // result -- then once a second until the server confirms it.
+    if (state.phase === "finished") {
+      if (lastFinishSent !== null && now - lastFinishSent < 1000) return;
+      lastFinishSent = now;
+    } else lastFinishSent = null;
     send({ type: "progress", position: state.position, x: state.playerX, speed: state.speed });
   }, 100);
 
@@ -390,6 +503,7 @@
         game.state.countdown = remaining / 1000 + 0.6;
       }
     }
+    updateNotice();
     const k = 1 - Math.exp(-dt * 9);
     for (const remote of remotes.values()) {
       const age = room && room.phase === "running" && remote.connected

@@ -1,9 +1,11 @@
 /*
- * Cloudflare Worker + Durable Object for same-race multiplayer (Issue #8).
+ * Cloudflare Worker + Durable Object for same-race multiplayer
+ * (Issues #8 and #9).
  *
  * One room code maps to one Durable Object, which is the single authority
- * for that room's phase, host, nicknames, countdown start time and every
- * snail's accepted progress.  The rules themselves live in ./room.js so
+ * for that room's phase, host, nicknames, countdown start time, every
+ * snail's accepted progress and the frozen placings of the current race.
+ * The rules themselves live in ./room.js so
  * they can be unit-tested without Cloudflare; this file is transport and
  * storage only.
  *
@@ -16,7 +18,8 @@
  *   https://developers.cloudflare.com/durable-objects/get-started/
  * - ctx.storage get/put (async KV API, also on SQLite-backed objects),
  *   blockConcurrencyWhile() for load-before-serving, and
- *   ctx.storage.setAlarm() / alarm() for countdown and reconnect deadlines.
+ *   ctx.storage.setAlarm() / alarm() for countdown, reconnect and
+ *   finish deadlines, so a race settles even if nobody sends anything.
  *   https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/
  *   https://developers.cloudflare.com/durable-objects/api/alarms
  * - Static assets from ./game, with non-asset requests reaching this Worker.
@@ -168,6 +171,13 @@ export class RaceRoom extends DurableObject {
     try { body = JSON.parse(message); } catch { return; }
     if (!body || typeof body.type !== "string") return;
     const now = Date.now();
+    // Deadlines first, and tell everyone: progress arriving a millisecond
+    // after the finish deadline must meet the settled race, and its
+    // refusal must not swallow the results broadcast.
+    if (tick(this.room, now)) {
+      await this.save();
+      this.broadcastSnapshot(now);
+    }
     const playerId = this.sessions.get(ws) || null;
     const refuse = (result) => this.send(ws, {
       type: "error", code: result.code, message: result.message, inReplyTo: body.type,
@@ -199,10 +209,17 @@ export class RaceRoom extends DurableObject {
         if (result.code !== "rate_limited") refuse(result);
         return;
       }
-      await this.save();
-      this.broadcast({
-        type: "player", player: publicPlayer(result.player), serverNow: now,
-      });
+      if (result.unchanged) return;   // already crossed; time is recorded
+      await this.save();              // also arms the finish deadline alarm
+      if (result.finishedNow || result.settled) {
+        // A crossing changes the room (deadline, maybe the frozen
+        // results), so everyone gets the whole snapshot, not one snail.
+        this.broadcastSnapshot(now);
+      } else {
+        this.broadcast({
+          type: "player", player: publicPlayer(result.player), serverNow: now,
+        });
+      }
       return;
     }
     if (body.type === "start" || body.type === "reset") {
@@ -228,9 +245,11 @@ export class RaceRoom extends DurableObject {
     const playerId = this.sessions.get(ws);
     this.sessions.delete(ws);
     if (!this.room || !playerId) return;
-    if (markDisconnected(this.room, playerId, Date.now()).ok) {
+    const now = Date.now();
+    const changed = tick(this.room, now);
+    if (markDisconnected(this.room, playerId, now).ok || changed) {
       await this.save();
-      this.broadcastSnapshot();
+      this.broadcastSnapshot(now);
     }
   }
 
