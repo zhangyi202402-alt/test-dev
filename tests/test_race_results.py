@@ -51,16 +51,17 @@ class ResultsInterfaceTests(unittest.TestCase):
         self.assertIn("async alarm", worker)
         self.assertIn("tick(this.room", worker)
 
-    def test_scope_stays_this_race_only(self):
+    def test_results_stay_server_frozen_and_out_of_browser_storage(self):
         code = "\n".join((
             read("game", "index.html"), read("game", "multiplayer.js"),
             read("worker", "room.js"), read("worker", "index.js"),
             read("wrangler.jsonc"),
         )).lower()
-        # (The config comment naming absent identifiers is checked, line
-        # by line, in test_multiplayer.py.)
-        for out in ("d1_databases", "localstorage",
-                    "sessionstorage", "create table", "insert into"):
+        # #10 saves the frozen results server-side (worker/leaderboard.js,
+        # tested in test_leaderboard.py); the page, room rules and config
+        # here still hold no browser storage and no SQL of their own.
+        for out in ("localstorage", "sessionstorage",
+                    "create table", "insert into"):
             self.assertNotIn(out, code)
 
 

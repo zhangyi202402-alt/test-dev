@@ -26,8 +26,11 @@
  * ties), labelled left or did-not-finish; leaving after crossing keeps
  * the finish.  Results live in this room for this race only.
  *
- * Not here, on purpose: any saved or shared leaderboard (#10) and
- * publishing (#11).
+ * Issue #10 adds only the room-side bookkeeping for saving those frozen
+ * results: a server-generated race identity and a save status
+ * (saving/saved/failed, or not_applicable when nobody finished).  The D1
+ * writes themselves live in ./leaderboard.js; nothing here lets a client
+ * supply a nickname, time or rank.  Publishing is #11.
  *
  * Trust model: clients drive their own snail locally (game/race.js) and
  * report progress, so the server does not re-simulate physics.  It does
@@ -109,6 +112,8 @@ export function createRoom(code, now) {
     finishDeadlineAt: null,    // first crossing + 60 s, inclusive
     endedAt: null,             // when this race was decided
     results: null,             // frozen placings, this race only
+    raceId: null,              // server identity of the current race (#10)
+    scoreSave: null,           // {status} for this race's frozen results
     players: [],
   };
 }
@@ -139,6 +144,18 @@ function ensureResultFields(room) {
     if (crossed.length)
       room.finishDeadlineAt = Math.min(...crossed) + FINISH_WAIT_MS;
   }
+  // Rooms stored before Issue #10 have no race identity or save status.
+  // A race already under way or settled gets a deterministic identity
+  // from facts that never change for it (room code, race number and the
+  // server start instant), so reloading it can never mint a second race
+  // and duplicate its scores.  A settled old race still owes a save.
+  if (room.raceId === undefined) room.raceId = null;
+  if (room.scoreSave === undefined) room.scoreSave = null;
+  if (room.raceId === null && room.phase !== "lobby" && room.startsAt !== null)
+    room.raceId = `${room.code}:${room.raceNumber}:${room.startsAt}`;
+  if (room.phase === "finished" && room.results && room.scoreSave === null)
+    room.scoreSave = { status: room.results.some((r) => r.outcome === "finished")
+      ? "saving" : "not_applicable" };
 }
 
 /** Disconnections older than the reconnect window become exits. */
@@ -196,6 +213,10 @@ function settleRace(room, endedAt) {
   });
   room.phase = "finished";
   room.endedAt = endedAt;
+  // Frozen first, saved second: until the server has written these exact
+  // results to D1 and read them back, the status is only "saving".
+  room.scoreSave = { status: room.results.some((r) => r.outcome === "finished")
+    ? "saving" : "not_applicable" };
   return true;
 }
 
@@ -280,7 +301,7 @@ export function joinRoom(room, { nickname, playerId, resumeToken }, now) {
   return { ok: true, player };
 }
 
-export function startRace(room, playerId, now) {
+export function startRace(room, playerId, now, raceId = null) {
   tick(room, now);
   if (room.phase !== "lobby") return fail("not_in_lobby", "本局已经开始了。");
   if (room.hostId !== playerId) return fail("not_host", "只有房主能开始比赛。");
@@ -298,6 +319,10 @@ export function startRace(room, playerId, now) {
   room.finishDeadlineAt = null;
   room.endedAt = null;
   room.results = null;
+  // Server-generated (the Durable Object passes a random UUID); the
+  // fallback is still unique per race and never client-supplied.
+  room.raceId = raceId || `${room.code}:${room.raceNumber}:${room.startsAt}`;
+  room.scoreSave = null;
   return { ok: true, startsAt: room.startsAt };
 }
 
@@ -410,8 +435,28 @@ export function resetToLobby(room, playerId, now) {
   room.finishDeadlineAt = null;
   room.endedAt = null;
   room.results = null;
+  room.raceId = null;          // the next race mints its own identity
+  room.scoreSave = null;
   room.raceNumber += 1;
   promoteHostIfNeeded(room);
+  return { ok: true };
+}
+
+/*
+ * Who may ask the server to retry saving this race's frozen results: a
+ * still-active participant of that settled race, and nobody else.  The
+ * request itself carries no score data; the server re-uses `results`.
+ */
+export function canRetryScoreSave(room, playerId, now) {
+  tick(room, now);
+  if (room.phase !== "finished" || !room.results || !room.raceId)
+    return fail("no_settled_race", "本局还没有结算，没有成绩可保存。");
+  if (!room.results.some((r) => r.outcome === "finished"))
+    return fail("nobody_finished", "本局无人完赛，没有成绩需要保存。");
+  const player = room.players.find((p) => p.id === playerId);
+  if (!player || player.status !== "active"
+      || !room.results.some((r) => r.playerId === playerId))
+    return fail("not_in_race", "只有本局参赛者能重试保存成绩。");
   return { ok: true };
 }
 
@@ -431,6 +476,8 @@ export function snapshot(room, now) {
     finishDeadlineAt: room.finishDeadlineAt,
     endedAt: room.endedAt,
     results: room.results ? room.results.map((r) => ({ ...r })) : null,
+    // Status only: the race identity is an internal idempotency key.
+    scoreSave: room.scoreSave ? { status: room.scoreSave.status } : null,
     serverNow: now,
     players: room.players.map(publicPlayer),
   };

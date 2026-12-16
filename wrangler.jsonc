@@ -1,7 +1,8 @@
 {
-  // Issue #8 local-first configuration. No account_id, database_id, route or
-  // other real Cloudflare identifier belongs in this repository yet: the
-  // user has not confirmed registering, deploying or pricing.
+  // Local-first configuration. No account, route or other real Cloudflare
+  // identifier belongs in this public repository: the D1 database_id below
+  // is an all-zero placeholder, and the real binding is injected only at
+  // deploy time, outside the repository.
   // Current declarative Durable Object exports (not legacy migrations):
   // https://developers.cloudflare.com/durable-objects/get-started/
   "name": "turbo-racing-league",
@@ -19,6 +20,21 @@
       }
     ]
   },
+  // D1 shared leaderboard (Issue #10), binding DB. Local development per
+  // https://developers.cloudflare.com/d1/best-practices/local-development/ :
+  // preview_database_id names the local test database, migrations apply
+  // with `wrangler d1 migrations apply turbo-racing-league --local`, and
+  // `wrangler dev --local` simulates it. The real database_id replaces the
+  // placeholder only in the deploy-time configuration.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "turbo-racing-league",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "preview_database_id": "local-turbo-racing-league",
+      "migrations_dir": "migrations"
+    }
+  ],
   "exports": {
     "RaceRoom": {
       "type": "durable-object",
