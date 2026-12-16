@@ -2,116 +2,34 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="极速蜗牛网页版游戏页面">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="极速蜗牛：全屏跟随视角网页赛车小游戏">
   <title>极速蜗牛</title>
+  <link rel="icon" href="favicon.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <p class="eyebrow">网页小游戏</p>
-      <h1>极速蜗牛</h1>
+  <canvas id="game" aria-label="极速蜗牛比赛画面：镜头跟在蜗牛身后，赛道向远处延伸"></canvas>
+
+  <div id="controls" aria-label="比赛操作">
+    <button type="button" class="pad pad-left" data-control="left" aria-label="左转">◀</button>
+    <button type="button" class="pad pad-right" data-control="right" aria-label="右转">▶</button>
+    <button type="button" class="pad pad-drift" data-control="drift">漂移</button>
+  </div>
+
+  <p id="hint">← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始</p>
+  <p id="race-status" class="sr-only" aria-live="polite">准备好后开始比赛</p>
+
+  <div id="overlay">
+    <section id="overlay-card" aria-label="比赛说明"></section>
+    <div class="actions">
+      <button id="start-button" type="button">开始比赛</button>
+      <button id="restart-button" type="button" hidden>重新开始</button>
     </div>
-    <p class="status">赛道预览</p>
-  </header>
+    <p class="credit">代码绘制的原创赛道与角色，不使用外部素材。手机按屏幕左/右转向，另有单独的漂移按钮；蜗牛自动前进，先到终点者赢，靠走线、漂移、绿色加速箭头和近道取胜。</p>
+  </div>
 
-  <main class="layout">
-    <section class="race-panel" aria-labelledby="track-title">
-      <div class="panel-heading">
-        <h2 id="track-title">花园弯道</h2>
-        <span>一条赛道</span>
-      </div>
-
-      <figure id="track" class="track-frame">
-        <svg viewBox="0 0 960 560" role="img" aria-labelledby="track-svg-title track-svg-desc">
-          <title id="track-svg-title">代码绘制的原创赛道</title>
-          <desc id="track-svg-desc">蜗牛位于起点，弯曲赛道经过绿色加速箭头和近道，最后到达终点。</desc>
-          <rect class="grass" width="960" height="560" rx="28"></rect>
-          <g class="flowers" aria-hidden="true">
-            <circle cx="72" cy="70" r="8"></circle><circle cx="180" cy="42" r="6"></circle>
-            <circle cx="835" cy="64" r="8"></circle><circle cx="900" cy="150" r="6"></circle>
-            <circle cx="72" cy="500" r="7"></circle><circle cx="510" cy="515" r="6"></circle>
-            <circle cx="900" cy="500" r="8"></circle>
-          </g>
-
-          <path class="track-edge" d="M105 455 C105 350 260 385 300 300 C340 215 190 190 230 110 C265 40 420 65 500 105 C590 150 690 75 790 115 C885 153 850 285 760 320 C680 351 620 300 555 340 C480 386 540 470 650 465 L850 455"></path>
-          <path class="track-surface" d="M105 455 C105 350 260 385 300 300 C340 215 190 190 230 110 C265 40 420 65 500 105 C590 150 690 75 790 115 C885 153 850 285 760 320 C680 351 620 300 555 340 C480 386 540 470 650 465 L850 455"></path>
-          <path class="track-center" d="M105 455 C105 350 260 385 300 300 C340 215 190 190 230 110 C265 40 420 65 500 105 C590 150 690 75 790 115 C885 153 850 285 760 320 C680 351 620 300 555 340 C480 386 540 470 650 465 L850 455"></path>
-          <path class="shortcut" d="M505 112 C565 190 545 275 560 338"></path>
-
-          <g class="boosts" aria-hidden="true">
-            <path d="M272 326 l34-18-6 38-18-10-20 12z"></path>
-            <path d="M455 82 l38 8-25 28-5-20-24-3z"></path>
-            <path d="M790 286 l-8 38-28-25 20-5 3-24z"></path>
-          </g>
-
-          <g class="marker start-marker">
-            <rect x="62" y="421" width="12" height="68"></rect>
-            <text x="48" y="522">起点</text>
-          </g>
-          <g class="finish-marker">
-            <rect x="842" y="419" width="16" height="72"></rect>
-            <path d="M842 419h8v9h-8zm8 9h8v9h-8zm-8 9h8v9h-8zm8 9h8v9h-8zm-8 9h8v9h-8zm8 9h8v9h-8zm-8 9h8v9h-8zm8 9h8v9h-8z"></path>
-            <text x="824" y="522">终点</text>
-          </g>
-
-          <g class="track-labels">
-            <text x="405" y="48">绿色加速箭头</text>
-            <text x="578" y="232">近道</text>
-          </g>
-
-          <g class="snail" transform="translate(92 414)" aria-hidden="true">
-            <path class="snail-body" d="M5 48 C35 28 72 30 94 18 C108 10 122 18 118 32 C115 45 98 48 84 50 L18 56 C5 57-2 53 5 48z"></path>
-            <circle class="snail-shell" cx="45" cy="25" r="29"></circle>
-            <path class="snail-spiral" d="M45 25 m-18 0 a18 18 0 1 1 18 18 a12 12 0 1 1-12-12 a6 6 0 1 1 6 6"></path>
-            <path class="snail-antenna" d="M105 18 L116-4 M94 20 L96-5"></path>
-            <circle class="snail-eye" cx="117" cy="-6" r="5"></circle>
-            <circle class="snail-eye" cx="96" cy="-7" r="5"></circle>
-          </g>
-        </svg>
-        <figcaption>代码绘制的原创赛道，不使用外部素材。</figcaption>
-      </figure>
-
-      <section id="controls" class="controls" aria-labelledby="controls-title">
-        <div class="controls-heading">
-          <h2 id="controls-title">操作区域</h2>
-          <span>比赛操作将在下一阶段接入</span>
-        </div>
-        <div class="control-buttons" aria-label="操作区域预览">
-          <button type="button" disabled aria-label="左转"><span aria-hidden="true">←</span>左转</button>
-          <button class="drift-button" type="button" disabled>漂移</button>
-          <button type="button" disabled aria-label="右转">右转<span aria-hidden="true">→</span></button>
-        </div>
-      </section>
-    </section>
-
-    <aside id="how-to-play" class="instructions" aria-labelledby="how-to-play-title">
-      <p class="eyebrow">已确认玩法</p>
-      <h2 id="how-to-play-title">怎么玩</h2>
-
-      <section>
-        <h3>电脑</h3>
-        <ul>
-          <li><kbd>← / → 或 A / D 转向</kbd></li>
-          <li>空格漂移/刹车</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3>手机</h3>
-        <ul>
-          <li>按屏幕左/右转向</li>
-          <li>单独的漂移按钮</li>
-        </ul>
-      </section>
-
-      <section class="win-rule">
-        <h3>获胜方式</h3>
-        <p>蜗牛自动前进，先到终点者赢。</p>
-        <p>靠走线、漂移、绿色加速箭头和近道取胜。</p>
-      </section>
-    </aside>
-  </main>
+  <script src="race.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
