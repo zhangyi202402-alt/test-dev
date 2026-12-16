@@ -123,6 +123,11 @@ h1.result { font-size: clamp(30px, 6.5vw, 58px); }
   background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.38);
 }
 #room-message, #lobby-status { min-height: 20px; margin: 8px 2px 0; color: #ffe08a; font-size: 14px; font-weight: 750; }
+/* One short line of "what happens next", not an instruction page (#11). */
+.room-guide { margin: 8px 2px 0; color: #b9e8cd; font-size: 13px; font-weight: 650; line-height: 1.55; }
+#multiplayer-panel.invited #create-room {
+  background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.38);
+}
 #player-list {
   display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none;
 }
