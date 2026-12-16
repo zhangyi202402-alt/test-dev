@@ -28,10 +28,12 @@ class RacePageTests(unittest.TestCase):
             self.assertIn(text, APP)
 
     def test_scope_excludes_later_issues(self):
-        code = HTML + APP + (ROOT / "game" / "race.js").read_text(encoding="utf-8")
-        lowered = code.lower()
-        for text in ("websocket", "localstorage", "cloudflare", "排行榜", "房间码", "fetch("):
-            self.assertNotIn(text, lowered)
+        # Transport lives in multiplayer.js and worker/ (Issue #8); the
+        # shared physics itself stays free of network, storage and #10.
+        physics = (ROOT / "game" / "race.js").read_text(encoding="utf-8").lower()
+        for text in ("websocket", "localstorage", "sessionstorage", "cloudflare",
+                     "排行榜", "fetch("):
+            self.assertNotIn(text, physics)
 
 
 @unittest.skipUnless(shutil.which("node"), "node exercises the shared JS rules")

@@ -59,12 +59,15 @@ class GamePageTests(unittest.TestCase):
             self.assertNotIn(unconfirmed, text)
 
     def test_scope_and_original_art(self):
-        self.assertEqual(["race.js", "app.js"], [x.get("src") for x in self.tags("script")])
+        self.assertEqual(["race.js", "app.js", "multiplayer.js"],
+                         [x.get("src") for x in self.tags("script")])
         self.assertEqual([], self.tags("img"))
         self.assertNotRegex(self.html + self.css, r"https?://|url\s*\(")
         self.assertIn("代码绘制的原创赛道", self.visible)
+        # Issue #8 adds the room code and socket; browser storage and the
+        # shared leaderboard (#10) stay out of the page and renderer.
         lowered = (self.html + self.app).lower()
-        for out in ("websocket", "localstorage", "排行榜", "房间码"):
+        for out in ("localstorage", "sessionstorage", "排行榜"):
             self.assertNotIn(out, lowered)
 
 

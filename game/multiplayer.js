@@ -1,0 +1,419 @@
+(function () {
+  "use strict";
+
+  /*
+   * Same-race client (Issue #8).  The room server owns the phase, host,
+   * nicknames, countdown instant and accepted progress; this file only
+   * presents that state, drives the local snail through the existing
+   * race.js physics, reports its progress about ten times a second and
+   * interpolates the other real snails between server updates.
+   *
+   * The resume token is kept only in this page's memory, deliberately not
+   * in web storage: a short network drop can therefore return to the same
+   * race, while a refresh or closed page has no token and no saved
+   * mid-race progress.  pagehide also tells the server it was an exit.
+   * Formal placings (#9) and a shared leaderboard (#10) are not here.
+   */
+
+  const R = window.TurboRace;
+  const game = window.TurboGame;
+  const $ = (id) => document.getElementById(id);
+  const panel = $("multiplayer-panel"), entry = $("room-entry"), lobby = $("room-lobby");
+  const nicknameEl = $("nickname"), codeEl = $("room-code"), messageEl = $("room-message");
+  const createButton = $("create-room"), joinButton = $("join-room");
+  const lobbyCode = $("lobby-code"), shareLink = $("share-link"), copyButton = $("copy-link");
+  const playerList = $("player-list"), lobbyStatus = $("lobby-status");
+  const startButton = $("start-room"), bar = $("room-bar"), barText = $("room-bar-text");
+  const nextButton = $("next-race"), banner = $("connection-banner");
+
+  const COLORS = [
+    ["#e85d3f", "#8f2f1c"], ["#3b82c4", "#1d4e79"], ["#9b5de5", "#5b2a86"],
+    ["#2fa36b", "#175c3a"], ["#f08c2e", "#a3540d"], ["#ef6fae", "#9c3565"],
+    ["#18a7a0", "#0c5d5a"], ["#d9b62a", "#7d6608"], ["#6c7ce0", "#35418c"],
+    ["#c94f6d", "#74263a"], ["#62a83a", "#35631d"], ["#8a6d4b", "#503b22"],
+  ];
+
+  let socket = null;
+  let room = null;
+  let me = null;
+  let resumeToken = null;          // memory only, see above
+  let serverOffset = 0;            // server milliseconds minus local ones
+  let pending = null;              // "join" | "resume" while a socket opens
+  let intentionalClose = false;
+  let reconnectTimer = null;
+  let reconnectAttempts = 0;
+  let disconnectedSince = null;
+  let raceKey = "";
+  let lastProgressSent = 0;
+  let bannerTimer = null;
+  const remotes = new Map();       // player id -> display snail + target
+
+  const serverNow = () => Date.now() + serverOffset;
+  const isHost = () => Boolean(room && me && room.hostId === me.id);
+  const send = (body) => {
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(body));
+  };
+
+  function showBanner(text, sticky = true) {
+    clearTimeout(bannerTimer);
+    banner.textContent = text;
+    banner.hidden = false;
+    if (!sticky) bannerTimer = setTimeout(() => { banner.hidden = true; }, 2200);
+  }
+  function setBusy(busy) {
+    createButton.disabled = busy;
+    joinButton.disabled = busy;
+  }
+  function shareUrl(code) {
+    return `${location.origin}${location.pathname}?room=${encodeURIComponent(code)}`;
+  }
+
+  /* ---------------- remote snails ---------------- */
+  function remoteFor(player, snap) {
+    let remote = remotes.get(player.id);
+    const [color, shell] = COLORS[player.colorIndex % COLORS.length];
+    if (!remote) {
+      remote = {
+        id: player.id, grid: 1600 + player.colorIndex * 733,
+        position: player.position, x: player.x, speed: player.speed,
+      };
+      remotes.set(player.id, remote);
+      snap = true;
+    }
+    Object.assign(remote, {
+      name: player.nickname, color, shell, connected: player.connected,
+      status: player.status, targetPosition: player.position,
+      targetX: player.x, targetSpeed: player.speed, targetAt: performance.now(),
+    });
+    if (snap || Math.abs(player.position - remote.position) > 7000) {
+      remote.position = player.position;
+      remote.x = player.x;
+      remote.speed = player.speed;
+    }
+    return remote;
+  }
+
+  function syncRemotes(snap = false) {
+    const active = room.players.filter((p) => p.id !== me.id && p.status === "active");
+    const ids = new Set(active.map((p) => p.id));
+    for (const id of [...remotes.keys()]) if (!ids.has(id)) remotes.delete(id);
+    const snails = active.map((p) => remoteFor(p, snap));
+    if (game.state.multiplayer) game.state.rivals = snails;
+    return snails;
+  }
+
+  function freshLocalRace(phase) {
+    const mine = room.players.find((p) => p.id === me.id) || me;
+    const state = R.createRace({ multiplayer: true });
+    state.phase = phase;
+    state.position = mine.position;
+    state.playerX = mine.x;
+    state.countdown = 3.6;
+    game.begin();
+    game.state = state;
+    state.rivals = syncRemotes(true);
+    return state;
+  }
+
+  /* ---------------- room presentation ---------------- */
+  function renderRoom() {
+    if (!room || !me) return;
+    lobbyCode.textContent = room.code;
+    shareLink.value = shareUrl(room.code);
+    playerList.replaceChildren(...room.players.map((player) => {
+      const item = document.createElement("li");
+      if (!player.connected || player.status !== "active") item.className = "away";
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = COLORS[player.colorIndex % COLORS.length][0];
+      const notes = [
+        player.id === me.id ? "你" : "",
+        player.id === room.hostId ? "房主" : "",
+        player.status !== "active" ? "已退出" : player.connected ? "" : "断线重连中",
+      ].filter(Boolean);
+      const label = document.createElement("span");
+      label.textContent = notes.length
+        ? `${player.nickname}（${notes.join(" · ")}）` : player.nickname;
+      item.append(dot, label);
+      return item;
+    }));
+
+    const mine = room.players.find((p) => p.id === me.id);
+    if (room.phase === "lobby") {
+      panel.hidden = false; entry.hidden = true; lobby.hidden = false; bar.hidden = true;
+      startButton.hidden = !isHost();
+      lobbyStatus.textContent = isHost()
+        ? `你是房主，昵称「${mine.nickname}」。朋友到齐后点开始；开局后不能中途加入。`
+        : `你的昵称「${mine.nickname}」。等房主开始，倒计时 3 秒。`;
+    } else {
+      panel.hidden = true; bar.hidden = false;
+      const active = room.players.filter((p) => p.status === "active").length;
+      barText.textContent = `房间 ${room.code} · 第 ${room.raceNumber} 局 · ${active} 人同局`;
+      nextButton.hidden = !isHost();
+    }
+  }
+
+  function applyRoom(next) {
+    const previousKey = raceKey;
+    room = next;
+    serverOffset = room.serverNow - Date.now();
+    const mine = room.players.find((p) => p.id === me.id);
+    if (mine) me = { ...me, ...mine };
+    raceKey = `${room.raceNumber}:${room.startsAt || "lobby"}`;
+
+    if (room.phase === "lobby") {
+      if (!game.state.multiplayer || game.state.phase !== "ready" || previousKey !== raceKey)
+        freshLocalRace("ready");
+      else {
+        game.state.position = mine.position;
+        game.state.playerX = mine.x;
+        syncRemotes(true);
+      }
+    } else if (room.phase === "countdown") {
+      if (previousKey !== raceKey || !game.state.multiplayer) freshLocalRace("countdown");
+      else syncRemotes(true);
+    } else if (room.phase === "running") {
+      if (!game.state.multiplayer || game.state.phase === "ready") freshLocalRace("running");
+      else {
+        if (game.state.phase === "countdown") {
+          game.state.phase = "running";
+          game.state.countdown = 0;
+        }
+        syncRemotes(false);
+      }
+    }
+    renderRoom();
+  }
+
+  function leaveToSolo(message = "") {
+    clearTimeout(reconnectTimer);
+    room = null; me = null; resumeToken = null; pending = null; raceKey = "";
+    remotes.clear();
+    banner.hidden = true; bar.hidden = true;
+    panel.hidden = false; entry.hidden = false; lobby.hidden = true;
+    messageEl.textContent = message;
+    setBusy(false);
+    game.begin();
+    game.state = R.createRace();
+  }
+
+  /* ---------------- connection ---------------- */
+  function connect(code, firstMessage) {
+    clearTimeout(reconnectTimer);
+    intentionalClose = false;
+    pending = firstMessage.type;
+    const url = new URL(`/api/rooms/${encodeURIComponent(code)}/ws`, location.href);
+    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    socket = new WebSocket(url);
+
+    socket.addEventListener("open", () => send(firstMessage));
+    socket.addEventListener("message", (event) => {
+      let body;
+      try { body = JSON.parse(event.data); } catch { return; }
+      if (body.type === "welcome") {
+        const resumed = pending === "resume";
+        pending = null;
+        reconnectAttempts = 0;
+        disconnectedSince = null;
+        me = body.you;
+        resumeToken = body.you.resumeToken;
+        codeEl.value = body.room.code;
+        setBusy(false);
+        applyRoom(body.room);
+        if (resumed) showBanner("已重新连上，回到原局。", false);
+        else banner.hidden = true;
+      } else if (body.type === "snapshot" && me) {
+        applyRoom(body.room);
+      } else if (body.type === "player" && room) {
+        serverOffset = body.serverNow - Date.now();
+        const index = room.players.findIndex((p) => p.id === body.player.id);
+        if (index >= 0) room.players[index] = body.player;
+        if (body.player.id !== me.id && body.player.status === "active")
+          remoteFor(body.player, false);
+      } else if (body.type === "error") {
+        if (body.inReplyTo === "join") {
+          pending = null; setBusy(false);
+          messageEl.textContent = body.message;
+          intentionalClose = true; socket.close();
+        } else if (body.inReplyTo === "resume") {
+          intentionalClose = true; socket.close();
+          leaveToSolo(`${body.message} 房间码已保留，下一局大厅开放后再点加入。`);
+        } else if (body.inReplyTo !== "progress") {
+          showBanner(body.message, false);
+        }
+      }
+    });
+    socket.addEventListener("close", () => {
+      const wasPending = pending;
+      pending = null;
+      socket = null;
+      if (intentionalClose) return;
+      if (!me) {
+        setBusy(false);
+        messageEl.textContent = wasPending
+          ? "连不上这个房间：检查房间码，或确认页面是通过同局服务打开的。"
+          : "连接已断开，请再试一次。";
+        return;
+      }
+      disconnectedSince = disconnectedSince || Date.now();
+      showBanner("连接中断，正在重连…约 10 秒内可回到原局，超过会记为退出。");
+      scheduleReconnect(code);
+    });
+  }
+
+  function scheduleReconnect(code) {
+    clearTimeout(reconnectTimer);
+    const delays = [400, 800, 1500, 2500, 3500, 5000];
+    const delay = delays[Math.min(reconnectAttempts++, delays.length - 1)];
+    reconnectTimer = setTimeout(() => {
+      if (!me || !resumeToken) return;
+      if (Date.now() - disconnectedSince > 20000) {
+        leaveToSolo("断线太久，本局已记为退出。房间码已保留，下一局再加入。");
+        return;
+      }
+      connect(code, { type: "resume", playerId: me.id, resumeToken });
+    }, delay);
+  }
+
+  function wantedNickname() {
+    const nickname = nicknameEl.value.trim();
+    if (!nickname) {
+      messageEl.textContent = "请先填一个昵称。";
+      nicknameEl.focus();
+      return null;
+    }
+    return nickname;
+  }
+
+  createButton.addEventListener("click", async () => {
+    const nickname = wantedNickname();
+    if (!nickname) return;
+    setBusy(true);
+    messageEl.textContent = "正在创建房间…";
+    try {
+      const response = await fetch("/api/rooms", { method: "POST" });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body || !body.code) throw new Error("no room service");
+      codeEl.value = body.code;
+      connect(body.code, { type: "join", nickname });
+    } catch {
+      setBusy(false);
+      messageEl.textContent = "这里没有同局服务：静态页面只能单机，请通过 Worker 地址打开。";
+    }
+  });
+
+  joinButton.addEventListener("click", () => {
+    const nickname = wantedNickname();
+    if (!nickname) return;
+    const code = codeEl.value.toUpperCase().replace(/[\s-]/g, "");
+    if (code.length !== 6) {
+      messageEl.textContent = "房间码是 6 位，检查一下。";
+      codeEl.focus();
+      return;
+    }
+    setBusy(true);
+    messageEl.textContent = "正在加入房间…";
+    connect(code, { type: "join", nickname });
+  });
+
+  copyButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(shareLink.value);
+      lobbyStatus.textContent = "分享链接已复制，发给朋友就行。";
+    } catch {
+      shareLink.select();
+      lobbyStatus.textContent = "链接已选中，请手动复制。";
+    }
+  });
+  startButton.addEventListener("click", () => send({ type: "start" }));
+  nextButton.addEventListener("click", () => {
+    if (game.state.phase === "running"
+        && !confirm("本局还在跑，确定回大厅开下一局吗？")) return;
+    send({ type: "reset" });
+  });
+
+  function exit(message = "") {
+    intentionalClose = true;
+    send({ type: "exit" });
+    if (socket) socket.close();
+    socket = null;
+    leaveToSolo(message);
+  }
+  $("leave-room").addEventListener("click", () => exit());
+  $("leave-race").addEventListener("click", () =>
+    exit("你已退出本局；中间进度不保留，等房主开下一局后再加入。"));
+
+  [nicknameEl, codeEl].forEach((input) => input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    (codeEl.value.trim() ? joinButton : createButton).click();
+  }));
+
+  // Refresh / close is an exit, never a saved mid-race position.
+  window.addEventListener("pagehide", () => {
+    if (me) send({ type: "exit" });
+  });
+  window.addEventListener("offline", () => {
+    if (me) showBanner("网络断了，正在等它回来…约 10 秒内可回到原局。");
+  });
+  window.addEventListener("online", () => {
+    if (me && !socket && room) scheduleReconnect(room.code);
+  });
+
+  /* Progress out, about ten times a second while actually racing. */
+  setInterval(() => {
+    if (!me || !room || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const state = game.state;
+    if (!state.multiplayer || !["running", "finished"].includes(state.phase)) return;
+    if (!["countdown", "running"].includes(room.phase)) return;
+    const now = Date.now();
+    if (state.phase === "finished" && now - lastProgressSent < 1000) return;
+    lastProgressSent = now;
+    send({ type: "progress", position: state.position, x: state.playerX, speed: state.speed });
+  }, 100);
+
+  /* Server countdown and smooth remote snails. */
+  let lastFrame = performance.now();
+  function animate(now) {
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    if (!me) {
+      // Solo racing gets the whole screen; entry returns at ready/finish.
+      panel.hidden = ["countdown", "running"].includes(game.state.phase);
+    }
+    if (room && room.phase === "countdown" && room.startsAt) {
+      const remaining = room.startsAt - serverNow();
+      if (remaining <= 0 && game.state.phase === "countdown") {
+        game.state.phase = "running";
+        game.state.countdown = 0;
+      } else if (remaining > 0 && game.state.phase === "countdown") {
+        // app.js draws ceil(countdown - 0.6), with GO at the server instant.
+        game.state.countdown = remaining / 1000 + 0.6;
+      }
+    }
+    const k = 1 - Math.exp(-dt * 9);
+    for (const remote of remotes.values()) {
+      const age = room && room.phase === "running" && remote.connected
+        ? Math.min(0.3, (now - remote.targetAt) / 1000) : 0;
+      const predicted = remote.targetPosition + remote.targetSpeed * age;
+      remote.position += (predicted - remote.position) * k;
+      remote.x += (remote.targetX - remote.x) * k;
+      remote.speed = remote.targetSpeed;
+    }
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+
+  const invited = new URLSearchParams(location.search).get("room");
+  if (invited) {
+    codeEl.value = invited.toUpperCase();
+    messageEl.textContent = "填个昵称，就能加入朋友的房间。";
+  }
+
+  // Read-only inspection for local verification; the token is not exposed.
+  window.TurboMultiplayer = {
+    get room() { return room; },
+    get me() { return me && { id: me.id, nickname: me.nickname }; },
+    get connected() { return Boolean(socket && socket.readyState === WebSocket.OPEN); },
+    dropConnection() { if (socket) socket.close(); },
+  };
+})();

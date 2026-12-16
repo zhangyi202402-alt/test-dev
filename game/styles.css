@@ -88,3 +88,81 @@ h1.result { font-size: clamp(30px, 6.5vw, 58px); }
   .pad-left, .pad-right { width: 82px; height: 82px; }
   .actions button { font-size: 20px; padding: 15px 44px; }
 }
+
+/* Same-race room entry, lobby and connection state (Issue #8). */
+#overlay { padding-bottom: 224px; }
+#multiplayer-panel {
+  position: fixed; z-index: 20; left: 50%; bottom: 16px; transform: translateX(-50%);
+  width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto;
+  padding: 16px 18px; border: 1px solid rgba(255,255,255,.38); border-radius: 22px;
+  background: rgba(7, 32, 25, .88); color: #fff;
+  box-shadow: 0 18px 50px rgba(0,0,0,.38); backdrop-filter: blur(10px);
+}
+#multiplayer-panel[hidden], #room-entry[hidden], #room-lobby[hidden],
+#room-bar[hidden], #connection-banner[hidden] { display: none; }
+.room-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+.room-heading h2 { margin: 0; font-size: 21px; line-height: 1.2; }
+.room-heading span { color: #b9e8cd; font-size: 13px; font-weight: 700; }
+#lobby-code { color: #ffcf4d; font-size: 24px; letter-spacing: .14em; }
+.room-row { display: flex; gap: 9px; margin-top: 10px; }
+.room-row input {
+  min-width: 0; flex: 1; border: 1px solid rgba(255,255,255,.42); border-radius: 13px;
+  padding: 11px 13px; background: rgba(255,255,255,.96); color: #173324;
+  font: inherit; font-size: 16px; font-weight: 750; outline: none;
+}
+.room-row input:focus { border-color: #3dff9a; box-shadow: 0 0 0 3px rgba(61,255,154,.3); }
+#room-code { text-transform: uppercase; letter-spacing: .1em; }
+#multiplayer-panel button, #room-bar button {
+  border: 0; border-radius: 13px; padding: 11px 16px; cursor: pointer;
+  background: linear-gradient(#7dffb8, #22c96f); color: #12351f;
+  font: inherit; font-size: 15px; font-weight: 950; white-space: nowrap;
+}
+#multiplayer-panel button:disabled { cursor: not-allowed; filter: grayscale(.65); opacity: .58; }
+#multiplayer-panel button.quiet, #room-bar button {
+  background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.38);
+}
+#room-message, #lobby-status { min-height: 20px; margin: 8px 2px 0; color: #ffe08a; font-size: 14px; font-weight: 750; }
+#player-list {
+  display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none;
+}
+#player-list li {
+  display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 999px;
+  background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.24);
+  font-size: 14px; font-weight: 850;
+}
+#player-list .dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; }
+#player-list .away { opacity: .62; }
+.room-actions #start-room { flex: 1; font-size: 17px; padding-block: 13px; }
+#room-bar {
+  position: fixed; z-index: 18; left: 50%; top: 116px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 20px);
+  padding: 6px 7px 6px 14px; border-radius: 999px; color: #fff;
+  background: rgba(8,30,20,.68); border: 1px solid rgba(255,255,255,.28);
+  font-size: 13px; font-weight: 850; white-space: nowrap; backdrop-filter: blur(6px);
+}
+#room-bar button { padding: 6px 10px; border-radius: 999px; font-size: 12px; }
+#connection-banner {
+  position: fixed; z-index: 30; left: 50%; top: 162px; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 24px); margin: 0; padding: 12px 18px;
+  border-radius: 16px; background: #fff0bd; color: #5f3d00; text-align: center;
+  border: 2px solid #ffcf4d; box-shadow: 0 14px 38px rgba(0,0,0,.3);
+  font-size: 15px; font-weight: 900;
+}
+
+@media (max-width: 760px) {
+  #overlay { padding-bottom: 232px; gap: 12px; }
+  #multiplayer-panel { bottom: calc(10px + env(safe-area-inset-bottom)); padding: 14px; }
+  .room-heading h2 { font-size: 19px; }
+  .room-heading span { font-size: 12px; }
+  #multiplayer-panel button { padding-inline: 12px; }
+  #copy-link { max-width: 132px; white-space: normal; }
+  #room-bar { top: 104px; }
+  #connection-banner { top: 148px; }
+}
+@media (max-height: 820px) {
+  #overlay { padding-top: 14px; gap: 10px; }
+  h1 { font-size: clamp(44px, 9vw, 76px); }
+  .lead { margin-top: 8px; line-height: 1.45; }
+  .keys { margin-top: 10px; }
+  .tip, .credit { display: none; }
+}
