@@ -64,10 +64,12 @@ class GamePageTests(unittest.TestCase):
         self.assertEqual([], self.tags("img"))
         self.assertNotRegex(self.html + self.css, r"https?://|url\s*\(")
         self.assertIn("代码绘制的原创赛道", self.visible)
-        # Issue #8 adds the room code and socket; browser storage and the
-        # shared leaderboard (#10) stay out of the page and renderer.
+        # Issue #8 adds the room code and socket and #10 the shared
+        # leaderboard panel; browser storage still stays out, and the
+        # renderer itself knows nothing about the board.
         lowered = (self.html + self.app).lower()
-        for out in ("localstorage", "sessionstorage", "排行榜"):
+        self.assertNotIn("排行榜", self.app)
+        for out in ("localstorage", "sessionstorage"):
             self.assertNotIn(out, lowered)
 
 

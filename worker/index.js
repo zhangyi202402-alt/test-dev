@@ -1,6 +1,6 @@
 /*
  * Cloudflare Worker + Durable Object for same-race multiplayer
- * (Issues #8 and #9).
+ * (Issues #8, #9 and #10).
  *
  * One room code maps to one Durable Object, which is the single authority
  * for that room's phase, host, nicknames, countdown start time, every
@@ -25,16 +25,24 @@
  * - Static assets from ./game, with non-asset requests reaching this Worker.
  *   https://developers.cloudflare.com/workers/static-assets/
  *
+ * Issue #10: once a race is frozen, its room saves the finishers to D1
+ * (binding DB, ./leaderboard.js) in the background with bounded retries
+ * and a verified re-read, then broadcasts saved or failed; the room
+ * stays usable either way, and a missing binding is just a failed save.
+ * GET /api/leaderboard is the one shared board every device reads.
+ * Clients can only ask for a retry -- score fields are never accepted.
+ *
  * Nothing here deploys anything or needs an account locally:
  * `npx wrangler dev --local` simulates the bindings with Miniflare.
  */
 
 import { DurableObject } from "cloudflare:workers";
 import {
-  createRoom, exitRoom, joinRoom, markDisconnected, nextDeadline,
-  normalizeRoomCode, publicPlayer, recordProgress, resetToLobby,
-  resumeRoom, roomCodeFromBytes, snapshot, startRace, tick,
+  canRetryScoreSave, createRoom, exitRoom, joinRoom, markDisconnected,
+  nextDeadline, normalizeRoomCode, publicPlayer, recordProgress,
+  resetToLobby, resumeRoom, roomCodeFromBytes, snapshot, startRace, tick,
 } from "./room.js";
+import { readLeaderboard, saveScores, scoresFromRace } from "./leaderboard.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8" },
@@ -48,6 +56,19 @@ function randomToken() {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/leaderboard") {
+      if (request.method !== "GET")
+        return json({ error: "method_not_allowed",
+          message: "共同排行榜只能读取，成绩由服务器结算保存。" }, 405);
+      try {
+        return json({ entries: await readLeaderboard(env.DB) });
+      } catch {
+        // A clear error, never an empty board pretending to be success.
+        return json({ error: "leaderboard_unavailable",
+          message: "共同排行榜暂时读不到，请稍后再试。" }, 503);
+      }
+    }
 
     if (url.pathname === "/api/rooms" && request.method === "POST") {
       for (let attempt = 0; attempt < 8; attempt++) {
@@ -92,8 +113,11 @@ export class RaceRoom extends DurableObject {
     super(ctx, env);
     this.room = null;
     this.sessions = new Map();       // WebSocket -> playerId | null
+    this.scoreSaveInFlight = null;   // one D1 save per room at a time
     this.ctx.blockConcurrencyWhile(async () => {
       this.room = (await this.ctx.storage.get("room")) || null;
+      // A race frozen just before eviction still owes its scores.
+      this.maybeSaveScores();
     });
     // Sockets that survived hibernation, with the player each one is.
     for (const ws of this.ctx.getWebSockets()) {
@@ -127,6 +151,42 @@ export class RaceRoom extends DurableObject {
     const deadline = nextDeadline(this.room);
     if (deadline === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(deadline);
+    // Every path that can settle a race (progress, exit, tick, alarm, an
+    // old stored room) saves the room, so this is the one place a frozen
+    // race that still owes its scores starts saving them.
+    this.maybeSaveScores();
+  }
+
+  /*
+   * Background D1 save of the frozen results: bounded automatic retries
+   * and a verified re-read inside saveScores(), then saved/failed is
+   * persisted and broadcast.  It never blocks the room -- placings are
+   * already out, and the host may even open the next race meanwhile, in
+   * which case the scores still land in D1 but no stale status is written
+   * onto the new race (the race identity must still match).
+   */
+  maybeSaveScores() {
+    const room = this.room;
+    if (!room || room.phase !== "finished" || this.scoreSaveInFlight
+        || !room.scoreSave || room.scoreSave.status !== "saving") return;
+    const raceId = room.raceId;
+    const scores = scoresFromRace(raceId, room.results);
+    if (!scores.length) return;
+    let run;
+    run = (async () => {
+      const saved = await saveScores(this.env.DB, scores);
+      if (!this.room || this.room.raceId !== raceId
+          || this.room.phase !== "finished") return;
+      this.room.scoreSave = { status: saved ? "saved" : "failed" };
+      await this.ctx.storage.put("room", this.room);
+      this.broadcastSnapshot();
+    })().catch(() => { /* saveScores itself never throws; stay usable */ })
+      .finally(() => {
+        if (this.scoreSaveInFlight === run) this.scoreSaveInFlight = null;
+        this.maybeSaveScores();   // a newer race may be waiting its turn
+      });
+    this.scoreSaveInFlight = run;
+    this.ctx.waitUntil(run);
   }
 
   send(ws, body) {
@@ -224,10 +284,21 @@ export class RaceRoom extends DurableObject {
     }
     if (body.type === "start" || body.type === "reset") {
       const result = body.type === "start"
-        ? startRace(this.room, playerId, now)
+        ? startRace(this.room, playerId, now, crypto.randomUUID())
         : resetToLobby(this.room, playerId, now);
       if (!result.ok) return refuse(result);
       await this.save();
+      return this.broadcastSnapshot(now);
+    }
+    if (body.type === "retry_score_save") {
+      // A trigger, not data: any nickname/time/rank in the message is
+      // ignored, and only a still-active participant of this settled
+      // race may pull it.  The server re-saves its own frozen results;
+      // the (race, player) key makes a repeat harmless.
+      const result = canRetryScoreSave(this.room, playerId, now);
+      if (!result.ok) return refuse(result);
+      this.room.scoreSave = { status: "saving" };
+      await this.save();           // persists, then starts the D1 save
       return this.broadcastSnapshot(now);
     }
     if (body.type === "exit") {

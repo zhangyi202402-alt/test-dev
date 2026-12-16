@@ -2,7 +2,7 @@
   "use strict";
 
   /*
-   * Same-race client (Issues #8 and #9).  The room server owns the phase,
+   * Same-race client (Issues #8, #9 and #10).  The room server owns the phase,
    * host, nicknames, countdown instant, accepted progress and the frozen
    * placings; this file only
    * presents that state, drives the local snail through the existing
@@ -14,8 +14,11 @@
    * race, while a refresh or closed page has no token and no saved
    * mid-race progress.  pagehide also tells the server it was an exit.
    * Crossing locally only ever shows a waiting notice: placings are the
-   * server's frozen results, rendered as text, and a shared leaderboard
-   * (#10) is not here.
+   * server's frozen results, rendered as text.  The shared leaderboard
+   * (#10) is read from the server and never decided here: this file shows
+   * the save status the room reports, sends a bare retry trigger (no
+   * nickname, time or rank), and a failed read is shown as a failure,
+   * never as an empty board.
    */
 
   const R = window.TurboRace;
@@ -32,6 +35,9 @@
   const resultsMeta = $("results-meta"), resultsSummary = $("results-summary");
   const resultsList = $("results-list"), resultsStatus = $("results-status");
   const resultsNext = $("results-next");
+  const saveStatus = $("score-save-status"), retrySave = $("retry-score-save");
+  const boardPanel = $("leaderboard-panel"), boardList = $("leaderboard-list");
+  const boardStatus = $("leaderboard-status");
 
   const COLORS = [
     ["#e85d3f", "#8f2f1c"], ["#3b82c4", "#1d4e79"], ["#9b5de5", "#5b2a86"],
@@ -168,11 +174,82 @@
       item.append(rank, who, detail);
       return item;
     }));
+    renderScoreSave();
     resultsNext.hidden = !isHost();
     resultsStatus.textContent = isHost()
       ? "你是房主，可以回大厅开下一局；退出的人下一局可以重新加入。"
       : "等房主回大厅开下一局。";
   }
+
+  /* ---------------- shared leaderboard (#10) ---------------- */
+  const SAVE_TEXT = {
+    saving: "正在保存成绩到共同排行榜…确认前还不算已上榜。",
+    saved: "成绩已保存，并已重新读取确认上榜。",
+    failed: "成绩保存失败，尚未上榜。本局名次不变，可以重试保存。",
+    not_applicable: "本局无人完赛，没有成绩需要保存。",
+  };
+  function renderScoreSave() {
+    const status = (room.scoreSave && room.scoreSave.status) || "saving";
+    saveStatus.textContent = SAVE_TEXT[status] || SAVE_TEXT.saving;
+    saveStatus.className = status;
+    // The manual retry exists exactly when the server says it failed.
+    retrySave.hidden = status !== "failed";
+    retrySave.disabled = false;
+  }
+
+  function formatDate(iso) {
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  }
+
+  async function openLeaderboard() {
+    boardPanel.hidden = false;
+    boardStatus.textContent = "正在读取共同排行榜…";
+    let entries;
+    try {
+      const response = await fetch("/api/leaderboard");
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body || !Array.isArray(body.entries))
+        throw new Error((body && body.message) || "leaderboard unavailable");
+      entries = body.entries;
+    } catch {
+      boardList.replaceChildren();
+      boardStatus.textContent = "共同排行榜暂时读不到，这不代表榜上没有成绩；请稍后重新读取。";
+      return;
+    }
+    boardStatus.textContent = entries.length
+      ? "按最快完赛用时排列，换一台设备看到的也是这一份。"
+      : "榜上还没有成绩：和朋友跑完一局，完赛成绩就会保存在这里。";
+    // Nicknames are other people's text: DOM nodes and textContent only.
+    boardList.replaceChildren(...entries.map((entry, index) => {
+      const item = document.createElement("li");
+      const place = document.createElement("span");
+      place.className = "place";
+      place.textContent = `第 ${index + 1} 条`;
+      const name = document.createElement("span");
+      name.textContent = entry.nickname;
+      const meta = document.createElement("small");
+      meta.textContent = `本局第 ${entry.rank} 名 · ${formatDate(entry.date)}`;
+      const who = document.createElement("span");
+      who.className = "who";
+      who.append(name, meta);
+      const detail = document.createElement("span");
+      detail.className = "detail";
+      detail.textContent = formatElapsed(entry.finishMs);
+      item.append(place, who, detail);
+      return item;
+    }));
+  }
+  $("open-leaderboard").addEventListener("click", openLeaderboard);
+  $("results-leaderboard").addEventListener("click", openLeaderboard);
+  $("leaderboard-refresh").addEventListener("click", openLeaderboard);
+  $("leaderboard-close").addEventListener("click", () => { boardPanel.hidden = true; });
+  retrySave.addEventListener("click", () => {
+    retrySave.disabled = true;
+    send({ type: "retry_score_save" });   // a trigger only, no score data
+  });
 
   let noticeText = "";
   function updateNotice() {
@@ -292,7 +369,7 @@
     clearTimeout(reconnectTimer);
     room = null; me = null; resumeToken = null; pending = null; raceKey = "";
     remotes.clear();
-    banner.hidden = true; bar.hidden = true;
+    banner.hidden = true; bar.hidden = true; boardPanel.hidden = true;
     resultsPanel.hidden = true; notice.hidden = true; noticeText = "";
     document.body.classList.remove("no-race-controls");
     panel.hidden = false; entry.hidden = false; lobby.hidden = true;
