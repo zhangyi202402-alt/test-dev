@@ -1,0 +1,23 @@
+name: 开发任务
+description: 一个可独立开发和验收的任务
+title: "[Task] "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标
+      description: 要解决什么问题？
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 用可验证的条件逐条列出。
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围外
+      description: 这次明确不做什么？
