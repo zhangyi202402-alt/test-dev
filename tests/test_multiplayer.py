@@ -43,12 +43,16 @@ class MultiplayerPageAndWorkerTests(unittest.TestCase):
         self.assertIn('"class_name": "RaceRoom"', config)
         self.assertIn('"type": "durable-object"', config)
         self.assertIn('"storage": "sqlite"', config)
-        # Comments may name what is absent; configured identifiers may not.
+        # Comments may name what is absent; real identifiers may not appear.
+        # The #10 D1 binding carries only the all-zero placeholder id; the
+        # real one is injected at deploy time (see test_leaderboard.py).
         for line in config.splitlines():
             if line.strip().startswith("//"):
                 continue
-            for out in ("account_id", "database_id", "d1_databases", "routes"):
+            for out in ("account_id", "routes"):
                 self.assertNotIn(out, line)
+            if '"database_id"' in line:
+                self.assertIn("00000000-0000-0000-0000-000000000000", line)
 
 
 @unittest.skipUnless(shutil.which("node"), "node exercises the room rules")
