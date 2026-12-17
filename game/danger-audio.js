@@ -197,9 +197,33 @@
    * WebAudio call is guarded: unsupported or failing browsers simply
    * stay silent and never throw into the game loop.
    */
+  /*
+   * When the page passes the shared danger module (#29, opts.danger),
+   * audio judges danger with exactly the same signal as the visuals
+   * -- same fall thresholds, same rival-closing rule -- mapped to
+   * this module's debug shape.  Standalone use keeps the judgement
+   * above so the module still works on its own.
+   */
+  function sharedDangerLevel(danger, state, race) {
+    const d = danger.dangerLevel(state, race, { intensity: 1 });
+    return {
+      level: d.level,
+      edge: d.fall,
+      rival: d.rival,
+      source: d.reason === "fall" ? "edge" : d.reason,
+      zoneId: d.zoneId,
+      nearestGap: d.gap,
+      direction: d.reason === "rival" || d.reason === "both"
+        ? "behind" : null,
+    };
+  }
+
   function createDangerAudio(options) {
     const opts = options && typeof options === "object" ? options : {};
     const race = opts.race || null;
+    const judge = opts.danger && typeof opts.danger.dangerLevel === "function"
+      ? (state) => sharedDangerLevel(opts.danger, state, race)
+      : (state) => dangerLevel(state, race);
     const now = typeof opts.now === "function"
       ? opts.now : () => Date.now();
     let settings = resolveSettings(opts.settings);
@@ -209,7 +233,7 @@
     let unlocked = false;
     let paused = false;
     let level = 0;
-    let target = dangerLevel(null, race);
+    let target = judge(null);
     let params = audioParamsForLevel(0, settings);
     let lastUpdateMs = null;
     let nextBeatMs = 0;
@@ -337,7 +361,7 @@
         : clamp((at - lastUpdateMs) / 1000, 0, 0.5);
       lastUpdateMs = at;
       updateCount += 1;
-      target = dangerLevel(state, race);
+      target = judge(state);
       level = paused || !settings.enabled
         ? smoothLevel(level, 0, Math.max(elapsed, 0.09))
         : smoothLevel(level, target.level, Math.max(elapsed, 0.09));
@@ -374,7 +398,7 @@
     /* Race over / back to lobby: back to silence immediately. */
     function stop() {
       level = 0;
-      target = dangerLevel(null, race);
+      target = judge(null);
       params = audioParamsForLevel(0, settings);
       applyParams();
       return getDebugState();

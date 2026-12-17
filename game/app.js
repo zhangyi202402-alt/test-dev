@@ -2,6 +2,7 @@
   "use strict";
   const R = window.TurboRace;
   const Danger = window.TurboDanger;
+  const Thrill = window.TurboThrillSettings;
   const canvas = document.getElementById("game");
   const hud = document.getElementById("hud");
   const ctx = hud.getContext("2d");
@@ -12,10 +13,30 @@
   const statusEl = document.getElementById("race-status");
   const fallbackEl = document.getElementById("webgl-fallback");
   const params = new URLSearchParams(location.search);
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  // Thrill settings (#31): visual and audio strength, each
+  // strong/weak/off, persisted on this device.  A first visit with
+  // prefers-reduced-motion starts on weak visuals; the player can
+  // change either choice at any time.  ?visual=/?audio= override
+  // for one visit without saving (demo/screenshot use).
+  let thrill = Thrill.loadSettings(undefined, {
+    reducedMotion: params.has("reduced") || reducedMotionQuery.matches,
+  });
+  if (Thrill.LEVELS.includes(params.get("visual"))
+      || Thrill.LEVELS.includes(params.get("audio"))) {
+    thrill = Thrill.resolveThrillSettings({
+      visual: params.get("visual") || thrill.visual,
+      audio: params.get("audio") || thrill.audio,
+    });
+  }
   // Danger tension audio (#30): read-only on race state, silent
-  // until a user gesture unlocks it; settings stay adjustable for #31.
+  // until a user gesture unlocks it.  It judges danger with the
+  // same shared signal as the visuals (#29), so one moment drives
+  // both and the settings above scale each side separately.
   const dangerAudio = window.TurboDangerAudio
-    ? window.TurboDangerAudio.createDangerAudio({ race: R }) : null;
+    ? window.TurboDangerAudio.createDangerAudio({
+        race: R, danger: Danger, settings: Thrill.audioParamsFor(thrill),
+      }) : null;
 
   let W = 0, H = 0, DPR = 1;
   let state = R.createRace();
@@ -25,8 +46,9 @@
   // edge vignette + direction marker, fed to the camera as capped
   // shake/FOV.  Intensity is centralised in DANGER_TUNING for #31.
   const dangerTracker = Danger.createDangerTracker(
-    params.has("intensity") ? { intensity: Number(params.get("intensity")) } : undefined);
-  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    params.has("intensity")
+      ? { intensity: Number(params.get("intensity")) }
+      : { intensity: Thrill.visualParamsFor(thrill).intensity });
   let dangerVisual = dangerTracker.update(state, R, 0, {});
   let rendererFailed = false;
   const active = new Set();
@@ -258,7 +280,7 @@
 
     // Falling (#26) outranks every other note: say what happened and
     // that the race continues from the safe point under guardrails.
-    const nearEdge = dangerVisual.fall >= 0.15;
+    const nearEdge = thrill.visual !== "off" && dangerVisual.fall >= 0.15;
     const note = state.phase !== "running" ? ""
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
       : nearEdge ? "危险边缘！再出去会掉落"
@@ -308,17 +330,20 @@
       const x = W / 2 - w / 2;
       const y = H - 88;
       roundRect(x, y, w, 40, 12, "rgba(8,30,20,.55)");
-      const label = !audio.supported ? "紧张音效 · 浏览器不支持"
+      const label = !audio.enabled ? "紧张音效 · 已关闭"
+        : !audio.supported ? "紧张音效 · 浏览器不支持"
         : !audio.unlocked ? "紧张音效 · 点击后启用"
         : audio.paused ? "紧张音效 · 已暂停"
-        : audio.level > 0.02
-          ? `紧张音效 ${Math.round(audio.level * 100)}% · 心跳 ${audio.params.heartbeatBpm}`
-          : "紧张音效 0% · 安静";
+        : audio.params.effectiveLevel > 0.02
+          ? `紧张音效（${Thrill.LEVEL_LABELS[thrill.audio]}）${Math.round(audio.params.effectiveLevel * 100)}% · 心跳 ${audio.params.heartbeatBpm}`
+          : `紧张音效（${Thrill.LEVEL_LABELS[thrill.audio]}）0% · 安静`;
       text(label, W / 2, y + 13, 13, "#ffffff", "center", 800);
       roundRect(x + 12, y + 26, w - 24, 7, 4, "rgba(255,255,255,.3)");
-      if (audio.level > 0.01) {
-        roundRect(x + 12, y + 26, (w - 24) * clamp(audio.level, 0, 1), 7, 4,
-          audio.level > 0.65 ? "#ff5d47" : audio.level > 0.3 ? "#ffd166" : "#3dff9a");
+      if (audio.params.effectiveLevel > 0.01) {
+        roundRect(x + 12, y + 26,
+          (w - 24) * clamp(audio.params.effectiveLevel, 0, 1), 7, 4,
+          audio.params.effectiveLevel > 0.65 ? "#ff5d47"
+            : audio.params.effectiveLevel > 0.3 ? "#ffd166" : "#3dff9a");
       }
     }
 
@@ -397,7 +422,8 @@
   let last = null, accumulator = 0, lastFalls = 0;
   function render(dt = 0) {
     dangerVisual = dangerTracker.update(state, R, dt, {
-      reducedMotion: params.has("reduced") || reducedMotionQuery.matches,
+      reducedMotion: params.has("reduced")
+        || Thrill.visualParamsFor(thrill).reducedMotion,
       lowQuality: qualityMode === "low",
     });
     if (dangerAudio) dangerAudio.update(state, dt);
@@ -433,13 +459,64 @@
       dangerAudio.setPaused(document.hidden));
     window.addEventListener("pagehide", () => dangerAudio.stop());
   }
+  /* ---------------- thrill settings (#31) ---------------- */
+  const thrillButton = document.getElementById("thrill-button");
+  const thrillPanel = document.getElementById("thrill-panel");
+  const thrillSummary = document.getElementById("thrill-summary");
+  function syncThrillUi() {
+    document.querySelectorAll("[data-thrill-visual]").forEach((button) =>
+      button.setAttribute("aria-pressed",
+        String(button.dataset.thrillVisual === thrill.visual)));
+    document.querySelectorAll("[data-thrill-audio]").forEach((button) =>
+      button.setAttribute("aria-pressed",
+        String(button.dataset.thrillAudio === thrill.audio)));
+    thrillSummary.textContent =
+      `现在：画面${Thrill.LEVEL_LABELS[thrill.visual]} · 声音${Thrill.LEVEL_LABELS[thrill.audio]}`
+      + "，选择保存在这台设备上，刷新还在。";
+  }
+  // Apply one choice to both feedback sides at once.  Switching
+  // visuals off clears the shown feedback immediately (strict 0,
+  // no fade-out tail); audio off stops to exact silence inside
+  // setSettings.  Switching back up restores from the live danger.
+  function applyThrill(next, save = true) {
+    thrill = Thrill.resolveThrillSettings({ ...thrill, ...(next || {}) });
+    if (save) Thrill.saveSettings(thrill);
+    dangerTracker.setTuning({
+      intensity: Thrill.visualParamsFor(thrill).intensity,
+    });
+    if (thrill.visual === "off") dangerTracker.reset();
+    if (dangerAudio) dangerAudio.setSettings(Thrill.audioParamsFor(thrill));
+    syncThrillUi();
+    render(0);
+    return { ...thrill };
+  }
+  thrillButton.addEventListener("click", () => {
+    thrillPanel.hidden = !thrillPanel.hidden;
+    thrillButton.blur();
+  });
+  document.getElementById("thrill-close").addEventListener("click", (event) => {
+    thrillPanel.hidden = true;
+    event.currentTarget.blur();
+  });
+  document.querySelectorAll("[data-thrill-visual]").forEach((button) =>
+    button.addEventListener("click", () => {
+      applyThrill({ visual: button.dataset.thrillVisual });
+      button.blur();
+    }));
+  document.querySelectorAll("[data-thrill-audio]").forEach((button) =>
+    button.addEventListener("click", () => {
+      applyThrill({ audio: button.dataset.thrillAudio });
+      button.blur();
+    }));
+  syncThrillUi();
+
   startButton.addEventListener("click", () => { begin(); state = R.startRace(state); });
   restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace()); });
 
   const keys = { ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right",
     d: "right", D: "right", " ": "drift" };
   window.addEventListener("keydown", (event) => {
-    if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+    if (event.target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(event.target.tagName)) return;
     if (!state.multiplayer && (event.key === "Enter" || event.key === " ") && state.phase === "ready") {
       event.preventDefault(); begin(); state = R.startRace(state); return;
     }
@@ -535,6 +612,8 @@
     get qualityMode() { return qualityMode; },
     danger: () => dangerVisual,
     setDangerTuning: (next) => dangerTracker.setTuning(next),
+    thrillSettings: () => ({ ...thrill }),
+    setThrillSettings: (next) => applyThrill(next),
     // Read-only audio debug state + the #31 settings hook.
     dangerAudio: () => dangerAudio ? dangerAudio.getDebugState() : null,
     setDangerAudioSettings: (settings) =>

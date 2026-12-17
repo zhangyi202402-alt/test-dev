@@ -59,19 +59,22 @@ class GamePageTests(unittest.TestCase):
             self.assertNotIn(unconfirmed, text)
 
     def test_scope_and_original_art(self):
-        # #29/#30 add danger.js + danger-audio.js (tension feedback).
-        self.assertEqual(["race.js", "danger.js", "danger-audio.js", "track3d.js", "app.js", "multiplayer.js"],
+        # #29/#30/#31 add danger, danger-audio and thrill-settings.
+        self.assertEqual(["race.js", "danger.js", "danger-audio.js",
+                          "thrill-settings.js", "track3d.js", "app.js",
+                          "multiplayer.js"],
                          [x.get("src") for x in self.tags("script")])
         self.assertEqual([], self.tags("img"))
         self.assertNotRegex(self.html + self.css, r"https?://|url\s*\(")
         self.assertIn("代码生成的原创 3D 赛道", self.visible)
         # Issue #8 adds the room code and socket and #10 the shared
-        # leaderboard panel; browser storage still stays out, and the
-        # renderer itself knows nothing about the board.
+        # leaderboard panel; the renderer knows nothing about the
+        # board.  Browser storage is only the #31 thrill choice,
+        # encapsulated in thrill-settings.js -- not in the page.
         lowered = (self.html + self.app).lower()
         self.assertNotIn("排行榜", self.app)
-        for out in ("localstorage", "sessionstorage"):
-            self.assertNotIn(out, lowered)
+        self.assertNotIn("localstorage", lowered)
+        self.assertNotIn("sessionstorage", lowered)
 
 
 if __name__ == "__main__":
