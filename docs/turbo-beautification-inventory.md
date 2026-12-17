@@ -18,25 +18,25 @@
 
 | 编号 | 名称 | 类别 | 所在文件/函数 | 当前样子简述 | 换完 |
 | --- | --- | --- | --- | --- | --- |
-| P01 | 玩家蜗牛「你」 | 人物 | `game/track3d.js` `snailDescriptors`（`kind: "player"`）、`game/renderer3d.js` `createSnailModel` | 黄身红壳（`#e85d3f`/`#a93418`），独有蓝色围巾和壳上 7 号圆牌，镜头主要看它的背影 | - [ ] |
-| P02 | AI 对手「小蓝」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 蓝壳（`#3b82c4`/`#1d4e79`），与玩家同模型、不同配色，无围巾无号码牌 | - [ ] |
-| P03 | AI 对手「阿紫」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 紫壳（`#9b5de5`/`#5b2a86`），同上 | - [ ] |
-| P04 | AI 对手「橙子」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 橙壳（`#f08c2e`/`#a3540d`），同上 | - [ ] |
-| P05 | AI 对手「青青」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 青绿壳（`#2fa36b`/`#175c3a`），同上 | - [ ] |
-| P06 | AI 对手「粉粉」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 粉壳（`#ef6fae`/`#9c3565`），同上 | - [ ] |
-| P07 | 联机朋友蜗牛（远程玩家） | 人物 | `snailDescriptors`（`kind: "remote"`）、`createSnailModel`、`syncSnails` | 同模型，壳色由服务器分配，头顶有名字标签，断线时隐藏并在标签加「断线」 | - [ ] |
-| P08 | 看台观众（NPC 人群） | 人物 | `game/renderer3d.js` `buildEnvironmentZones`（`spectator-crowd`） | 每座看台 30 个彩色小球当人头（红/蓝/黄/绿/粉五色循环），没有身体和脸 | - [ ] |
-| P09 | 网站图标蜗牛 | 人物 | `game/favicon.svg` | 红壳黄身的平面 SVG 蜗牛加一只眼睛，浏览器标签页小图标 | - [ ] |
-| P10 | 蜗牛脚与躯干 | 人物 | `createSnailModel`（`foot`、`torso`） | 压扁的球体当脚、胶囊体当躯干，玩家金黄、对手浅黄 | - [ ] |
-| P11 | 蜗牛壳与螺旋纹 | 人物 | `createSnailModel`（`shell`、螺旋 `ring`、`stripe`） | 压扁大球加 4 圈深色圆环螺旋和一条奶白斜纹 | - [ ] |
-| P12 | 玩家 7 号圆牌 | 人物 | `createSnailModel`（`disc`，仅玩家） | 壳后左下奶白圆牌，Canvas 画的黑色数字 7 | - [ ] |
-| P13 | 脖子与头 | 人物 | `createSnailModel`（`neck`、`head`） | 胶囊脖子斜伸、球形头，没有嘴和腮红 | - [ ] |
-| P14 | 眼柄、眼球与瞳孔 | 人物 | `createSnailModel`（`stalk`、`eye`、`pupil`）、`syncSnails` 摆动 | 两根细圆柱眼柄顶白球黑瞳，比赛中左右摆动 | - [ ] |
-| P15 | 护目镜与镜带 | 人物 | `createSnailModel`（`lens`、`strap`） | 深蓝圆环镜框加深灰环形镜带，没有镜片 | - [ ] |
-| P16 | 玩家围巾 | 人物 | `createSnailModel`（`scarf`，仅玩家）、`syncSnails` 飘动 | 蓝色压扁圆锥当围巾尾，速度越快拉得越长并左右摆 | - [ ] |
-| P17 | 蜗牛脚下投影圆 | 人物 | `createSnailModel`（`shadow`） | 半透明深色椭圆贴地，假投影 | - [ ] |
-| P18 | 名字标签牌 | 人物 | `createSnailModel` `setLabel`、`labelTexture` | 深绿半透明圆角牌加白字，始终朝向镜头，仅联机朋友显示 | - [ ] |
-| P19 | 蜗牛动画姿态 | 人物 | `syncSnails`、`updateCamera` | 上下颠簸、转向倾斜、漂移侧倾、坡道俯仰、眼柄与围巾摆动；美化时姿态幅度与新造型要一起核对 | - [ ] |
+| P01 | 玩家蜗牛「你」 | 人物 | `game/track3d.js` `snailDescriptors`（`kind: "player"`）、`game/renderer3d.js` `createSnailModel` | 金黄圆润大头蜗牛，清漆红壳星星图案+奶白螺旋、蓝色条纹围巾、金边 7 号徽章、腮红微笑大眼睛（#43 已换） | - [x] |
+| P02 | AI 对手「小蓝」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 蓝壳波浪图案+`head-accessory` 水滴头饰，蓝虹膜大眼睛（#43 已换） | - [x] |
+| P03 | AI 对手「阿紫」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 紫壳月亮图案+蝴蝶结，紫虹膜（#43 已换） | - [x] |
+| P04 | AI 对手「橙子」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 橙壳圆点图案+嫩芽头饰（#43 已换） | - [x] |
+| P05 | AI 对手「青青」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 青绿壳三叶草图案+叶子头饰（#43 已换） | - [x] |
+| P06 | AI 对手「粉粉」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 粉壳爱心图案+爱心蝴蝶结（#43 已换） | - [x] |
+| P07 | 联机朋友蜗牛（远程玩家） | 人物 | `snailDescriptors`（`kind: "remote"`）、`createSnailModel`、`syncSnails` | 服务器壳色+派对帽+圆点图案，头顶渐变名字牌（#43 已换） | - [x] |
+| P08 | 看台观众（NPC 人群） | 人物 | `game/renderer3d.js` `buildEnvironmentZones`（`spectator-crowd`） | `spectator-crowd` 身体+`spectator-head` 头+`spectator-hair` 头发+`spectator-arm` 举手欢呼，肤色/发色/衣服多色（#43 已换） | - [x] |
+| P09 | 网站图标蜗牛 | 人物 | `game/favicon.svg` | 渐变糖果壳+奶白螺旋+双大眼+腮红+蓝围巾的平面 SVG（#43 已换） | - [x] |
+| P10 | 蜗牛脚与躯干 | 人物 | `createSnailModel`（`foot`、`torso`） | `snail-foot` 波浪裙边脚+`snail-toe` 脚趾+`snail-torso` 胖躯干+`snail-belly` 奶油肚皮，绒面光泽皮肤（#43 已换） | - [x] |
+| P11 | 蜗牛壳与螺旋纹 | 人物 | `createSnailModel`（`shell`、螺旋 `ring`、`stripe`） | `snail-shell` 清漆大圆壳+`shell-rim` 奶白壳边+`shell-spiral` 立体螺旋管+`shell-gem` 中心宝石+`shell-pattern` 每人专属图案（#43 已换） | - [x] |
+| P12 | 玩家 7 号圆牌 | 人物 | `createSnailModel`（`disc`，仅玩家） | `number-badge` 凸面奶油圆牌+金边+红圈黑 7（#43 已换） | - [x] |
+| P13 | 脖子与头 | 人物 | `createSnailModel`（`neck`、`head`） | `snail-neck` 粗脖子+`snail-head` 大圆头+`snail-muzzle` 口鼻+`snail-smile` 微笑+`snail-blush` 腮红+`snail-nostril` 鼻孔（#43 已换） | - [x] |
+| P14 | 眼柄、眼球与瞳孔 | 人物 | `createSnailModel`（`stalk`、`eye`、`pupil`）、`syncSnails` 摆动 | `eye-stalk`/`stalk` 粗眼柄+`snail-eye`/`eye` 大眼白+`iris` 彩虹膜+`pupil` 瞳孔+`eye-highlight` 双高光+`eyelid` 眼皮眨眼（#43 已换） | - [x] |
+| P15 | 护目镜与镜带 | 人物 | `createSnailModel`（`lens`、`strap`） | `goggle-frame` 彩色镜框+`goggle-lens` 半透明镜片+`goggle-bridge` 鼻桥+`goggle-strap` 镜带+`strap-stripe` 奶白条纹（#43 已换） | - [x] |
+| P16 | 玩家围巾 | 人物 | `createSnailModel`（`scarf`，仅玩家）、`syncSnails` 飘动 | `scarf-wrap` 条纹围脖+`scarf-knot` 围巾结+`scarf` 飘尾+`scarf-stripe` 条纹，随速度拉长摆动（#43 已换） | - [x] |
+| P17 | 蜗牛脚下投影圆 | 人物 | `createSnailModel`（`shadow`） | `snail-shadow` 径向渐变柔边椭圆投影（#43 已换） | - [x] |
+| P18 | 名字标签牌 | 人物 | `createSnailModel` `setLabel`、`labelTexture` | `name-label` 渐变圆角牌+壳色圆点+小指针+白字，仅联机朋友显示（#43 已换） | - [x] |
+| P19 | 蜗牛动画姿态 | 人物 | `syncSnails`、`updateCamera` | 颠簸+挤压拉伸、眨眼、头饰弹跳、眼柄滞后摆动、围巾飘动、转向/漂移/坡道姿态（#43 已核对） | - [x] |
 
 ## 建筑（49 项，含场景构筑物与场景特效）
 
@@ -165,3 +165,5 @@
 - 比赛中画面（demo 定位）核对玩家/对手蜗牛、赛道、护栏、路边布景与 HUD（M10–M16）：`issue42-race-desktop.jpg`、`issue42-race-mobile.jpg`；城市段核对楼房与路灯（B23/B24/B29）：`issue42-city-desktop.jpg`。
 - 完赛页核对结算卡（M02）与重新开始（U13）：`issue42-finish-desktop.jpg`。
 - 未在本地静态预览里实际进入的：真实联机大厅/名次/房间条（M04–M06、U17–U25，需 Worker 房间服务）、WebGL 失败面板（M09，需禁用 WebGL）、倒计时与危险叠加的动态瞬间（M17/M18）。这些按源码逐项列入，整合美化时需在联机环境再复核一次。
+
+- #43 人物美化：P01–P19 已全部换完并勾选，截图见 `docs/screenshots/issue43-*.jpg`（玩家近景、对手同框、看台观众、比赛中跟随视角，桌面与手机）。建筑/菜单/按钮未动，仍待 #44/#45 等后续 Issue。
