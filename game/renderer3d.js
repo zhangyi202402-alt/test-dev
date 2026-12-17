@@ -1264,7 +1264,7 @@ export function createRenderer({
     return descriptors;
   }
 
-  function updateCamera(state, dt) {
+  function updateCamera(state, dt, danger) {
     const back = state.phase === "ready" ? 2100 : camera.aspect < 0.75 ? 2350 : 1850;
     const behind = world.pointAt(
       Math.max(0, state.position - back),
@@ -1289,11 +1289,18 @@ export function createRenderer({
       cameraPosition.y += Math.sin(performance.now() * 0.045) * 0.16 * fx.shake;
       cameraPosition.x += Math.sin(performance.now() * 0.037) * 0.07 * fx.shake;
     }
+    // Danger tension (#29): a capped tremble and slight FOV widening,
+    // already scaled for reduced motion / low quality by danger.js.
+    const dangerShake = danger ? Math.min(0.38, danger.shake || 0) : 0;
+    if (dangerShake > 0) {
+      cameraPosition.y += Math.sin(performance.now() * 0.09) * 0.11 * dangerShake;
+      cameraPosition.x += Math.sin(performance.now() * 0.073) * 0.06 * dangerShake;
+    }
     camera.position.copy(cameraPosition);
     camera.lookAt(cameraTarget);
     const baseFov = camera.aspect < 0.75 ? 70 : camera.aspect < 1.15 ? 65 : 60;
     const speedFov = baseFov + clamp(state.speed / race.MAX_SPEED, 0, 1.3) * 4
-      + fx.fovBoost;
+      + fx.fovBoost + (danger ? Math.min(2.6, danger.fov || 0) : 0);
     if (Math.abs(camera.fov - speedFov) > 0.05) {
       camera.fov = lerp(camera.fov, speedFov, dt > 0 ? 1 - Math.exp(-dt * 4) : 1);
       camera.updateProjectionMatrix();
@@ -1324,12 +1331,12 @@ export function createRenderer({
     });
   }
 
-  function render(state, clock = 0, dt = 0) {
+  function render(state, clock = 0, dt = 0, danger = null) {
     adaptQuality();
     cullScenery(state);
     lastState = state;
     syncSnails(state, clock);
-    updateCamera(state, dt);
+    updateCamera(state, dt, danger);
     const frame = world.frameAt(state.position);
     const origin = world.pointAt(state.position, state.playerX, 0.1);
     effects.update({
