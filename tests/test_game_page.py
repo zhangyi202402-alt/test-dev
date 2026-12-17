@@ -36,7 +36,7 @@ class GamePageTests(unittest.TestCase):
         self.assertTrue(self.html.lstrip().lower().startswith("<!doctype html>"))
         self.assertTrue(any(m.get("name") == "viewport" and "width=device-width" in m.get("content", "")
                             for m in self.tags("meta")))
-        self.assertEqual(1, len(self.tags("canvas")))
+        self.assertEqual(2, len(self.tags("canvas")))
         self.assertIn("overflow: hidden", self.css)
         self.assertIn("position: fixed", self.css)
         self.assertIn("touch-action: none", self.css)
@@ -59,11 +59,11 @@ class GamePageTests(unittest.TestCase):
             self.assertNotIn(unconfirmed, text)
 
     def test_scope_and_original_art(self):
-        self.assertEqual(["race.js", "app.js", "multiplayer.js"],
+        self.assertEqual(["race.js", "track3d.js", "app.js", "multiplayer.js"],
                          [x.get("src") for x in self.tags("script")])
         self.assertEqual([], self.tags("img"))
         self.assertNotRegex(self.html + self.css, r"https?://|url\s*\(")
-        self.assertIn("代码绘制的原创赛道", self.visible)
+        self.assertIn("代码生成的原创 3D 赛道", self.visible)
         # Issue #8 adds the room code and socket and #10 the shared
         # leaderboard panel; browser storage still stays out, and the
         # renderer itself knows nothing about the board.

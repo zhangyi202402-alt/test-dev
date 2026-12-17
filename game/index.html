@@ -3,13 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="极速蜗牛：全屏跟随视角网页赛车小游戏">
+  <meta name="description" content="极速蜗牛：真 3D 跟随视角网页赛车小游戏">
   <title>极速蜗牛</title>
   <link rel="icon" href="favicon.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <canvas id="game" aria-label="极速蜗牛比赛画面：镜头跟在蜗牛身后，赛道向远处延伸"></canvas>
+  <canvas id="game" aria-label="极速蜗牛真 3D 比赛画面：镜头跟在蜗牛身后，赛道向远处延伸"></canvas>
+  <canvas id="hud" aria-hidden="true"></canvas>
+  <section id="webgl-fallback" role="alert" hidden>
+    <h2>真 3D 画面未能启动</h2>
+    <p>当前浏览器没有成功启用 WebGL，所以赛道暂时画不出来。比赛状态没有被改动；请刷新重试，或换用支持 WebGL 的电脑/手机浏览器打开。</p>
+  </section>
 
   <div id="controls" aria-label="比赛操作">
     <button type="button" class="pad pad-left" data-control="left" aria-label="左转">◀</button>
@@ -26,7 +31,7 @@
       <button id="start-button" type="button">单机开始</button>
       <button id="restart-button" type="button" hidden>重新开始</button>
     </div>
-    <p class="credit">代码绘制的原创赛道与角色，不使用外部素材。手机按屏幕左/右转向，另有单独的漂移按钮；蜗牛自动前进，先到终点者赢，靠走线、漂移、绿色加速箭头和近道取胜。</p>
+    <p class="credit">代码生成的原创 3D 赛道与角色，不使用外部素材。手机按屏幕左/右转向，另有单独的漂移按钮；蜗牛自动前进，先到终点者赢，靠走线、漂移、绿色加速箭头和近道取胜。</p>
   </div>
 
   <section id="multiplayer-panel" aria-label="和朋友同一局比赛">
@@ -113,6 +118,7 @@
   </section>
 
   <script src="race.js"></script>
+  <script src="track3d.js"></script>
   <script src="app.js"></script>
   <script src="multiplayer.js"></script>
 </body>
