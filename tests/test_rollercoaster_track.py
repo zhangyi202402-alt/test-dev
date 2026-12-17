@@ -33,8 +33,12 @@ class RollercoasterPageTests(unittest.TestCase):
             "seg.roadHalfWidth + 0.14",  # edge posts, no guardrail bar
         ):
             self.assertIn(text, renderer)
+        # Near-edge warning now comes from the shared danger signal
+        # (#29), whose narrow-zone threshold lives in danger.js.
         app = read("game", "app.js")
-        self.assertIn('danger.kind === "narrow"', app)
+        self.assertIn("dangerVisual.fall >= 0.15", app)
+        danger = read("game", "danger.js")
+        self.assertIn('zone.kind === "narrow"', danger)
 
 
 @unittest.skipUnless(shutil.which("node"), "node exercises the shared JS rules")

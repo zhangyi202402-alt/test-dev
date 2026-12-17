@@ -1,6 +1,7 @@
 (function () {
   "use strict";
   const R = window.TurboRace;
+  const Danger = window.TurboDanger;
   const canvas = document.getElementById("game");
   const hud = document.getElementById("hud");
   const ctx = hud.getContext("2d");
@@ -16,6 +17,13 @@
   let state = R.createRace();
   let clock = 0;
   let renderer3d = null;
+  // Danger tension (#29): pure sensing in danger.js, drawn here as an
+  // edge vignette + direction marker, fed to the camera as capped
+  // shake/FOV.  Intensity is centralised in DANGER_TUNING for #31.
+  const dangerTracker = Danger.createDangerTracker(
+    params.has("intensity") ? { intensity: Number(params.get("intensity")) } : undefined);
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let dangerVisual = dangerTracker.update(state, R, 0, {});
   let rendererFailed = false;
   const active = new Set();
   const clamp = R.clamp;
@@ -115,10 +123,75 @@
     return s >= 60 ? `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}` : s.toFixed(2);
   }
 
+  /* Edge-only tension feedback (#29): the centre of the road is
+   * never covered, alpha is capped in danger.js, and it fades out
+   * completely once the danger clears. */
+  function drawDanger() {
+    const d = dangerVisual;
+    if (!d || d.level <= 0.01 || d.vignette <= 0.003) return;
+    const pulse = d.pulseHz > 0
+      ? 0.84 + 0.16 * Math.sin(clock * Math.PI * 2 * d.pulseHz) : 1;
+    const alpha = Math.min(0.6, d.vignette * pulse);
+    const inner = Math.min(W, H) * 0.32;
+    const outer = Math.max(W, H) * 0.60;
+    const vignette = ctx.createRadialGradient(W / 2, H / 2, inner, W / 2, H / 2, outer);
+    vignette.addColorStop(0, "rgba(120,4,4,0)");
+    vignette.addColorStop(0.5, `rgba(110,4,4,${(alpha * 0.5).toFixed(3)})`);
+    vignette.addColorStop(1, `rgba(165,8,8,${alpha.toFixed(3)})`);
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
+    // Stronger glow + warning marker on the threatened side; a
+    // chaser directly behind marks the bottom edge instead.
+    const markerAlpha = Math.min(0.98, 0.45 + d.level * 0.55) * pulse
+      * (d.reducedMotion ? 0.55 : 1);
+    ctx.save();
+    ctx.globalAlpha = markerAlpha;
+    if (d.direction !== 0) {
+      const edgeX = d.direction < 0 ? 0 : W;
+      const glowW = W * 0.17;
+      const glow = ctx.createLinearGradient(edgeX, 0, edgeX - d.direction * glowW, 0);
+      glow.addColorStop(0, `rgba(200,20,20,${Math.min(0.55, alpha * 1.15).toFixed(3)})`);
+      glow.addColorStop(1, "rgba(200,20,20,0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(Math.min(edgeX, edgeX - d.direction * glowW), 0, glowW, H);
+      const mx = d.direction < 0 ? 36 : W - 36;
+      const my = H * 0.5;
+      const size = clamp(Math.min(W, H) * 0.045, 18, 34);
+      ctx.beginPath();
+      ctx.moveTo(mx, my - size);
+      ctx.lineTo(mx + size * 0.92, my + size * 0.78);
+      ctx.lineTo(mx - size * 0.92, my + size * 0.78);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(190,18,18,.92)";
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+      text("!", mx, my + size * 0.28, size * 1.05, "#ffffff", "center", 900);
+    } else if (d.reason === "rival" || d.reason === "both") {
+      const size = clamp(Math.min(W, H) * 0.04, 16, 30);
+      const y = H - clamp(H * 0.09, 54, 84);
+      for (const offset of [-size * 1.5, 0, size * 1.5]) {
+        ctx.beginPath();
+        ctx.moveTo(W / 2 + offset, y - size * 0.55);
+        ctx.lineTo(W / 2 + offset + size * 0.62, y + size * 0.45);
+        ctx.lineTo(W / 2 + offset - size * 0.62, y + size * 0.45);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(200,24,24,.92)";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#fff";
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawHud() {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (state.phase === "ready") return;
+    drawDanger();
 
     const pad = clamp(W * 0.025, 12, 30);
     const progress = clamp((state.position - 1600) / (R.FINISH_Z - 1600), 0, 1);
@@ -181,13 +254,7 @@
 
     // Falling (#26) outranks every other note: say what happened and
     // that the race continues from the safe point under guardrails.
-    const segIndex = Math.floor(state.position / R.SEGMENT_LENGTH);
-    const danger = R.DANGER_ZONES.find((zone) =>
-      segIndex >= zone.startSeg && segIndex <= zone.fallEndSeg);
-    const nearEdge = Boolean(danger) && !state.guardZoneId
-      && (danger.id === "bridge" ? state.playerX > 2.05
-        : danger.kind === "narrow" ? Math.abs(state.playerX) > 0.48
-        : Math.abs(state.playerX) > 1.25);
+    const nearEdge = dangerVisual.fall >= 0.15;
     const note = state.phase !== "running" ? ""
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
       : nearEdge ? "危险边缘！再出去会掉落"
@@ -299,7 +366,11 @@
   /* ---------------- loop and input ---------------- */
   let last = null, accumulator = 0, lastFalls = 0;
   function render(dt = 0) {
-    if (renderer3d && !rendererFailed) renderer3d.render(state, clock, dt);
+    dangerVisual = dangerTracker.update(state, R, dt, {
+      reducedMotion: params.has("reduced") || reducedMotionQuery.matches,
+      lowQuality: qualityMode === "low",
+    });
+    if (renderer3d && !rendererFailed) renderer3d.render(state, clock, dt, dangerVisual);
     drawHud();
     syncOverlay();
   }
@@ -321,7 +392,7 @@
     requestAnimationFrame(frame);
   }
 
-  function begin() { active.clear(); shownPhase = ""; }
+  function begin() { active.clear(); shownPhase = ""; dangerTracker.reset(); }
   startButton.addEventListener("click", () => { begin(); state = R.startRace(state); });
   restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace()); });
 
@@ -422,6 +493,8 @@
     rendererStats: () => renderer3d ? renderer3d.stats() : null,
     setQuality,
     get qualityMode() { return qualityMode; },
+    danger: () => dangerVisual,
+    setDangerTuning: (next) => dangerTracker.setTuning(next),
   };
 
   loadRenderer().then(() => render(0));
