@@ -169,7 +169,7 @@ function labelTexture(text) {
   return texture;
 }
 
-function ribbonGeometry(world, race, offsets, lifts, uvScale = 0.5, startRow = 0, endRow = race.SEGMENTS.length) {
+function ribbonGeometry(world, race, offsets, lifts, uvScale = 0.5, startRow = 0, endRow = race.SEGMENTS.length, transform = null) {
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -178,7 +178,11 @@ function ribbonGeometry(world, race, offsets, lifts, uvScale = 0.5, startRow = 0
     const i = startRow + row;
     const position = Math.min(i * race.SEGMENT_LENGTH, race.TRACK_LENGTH - 1);
     offsets.forEach((offset, j) => {
-      const point = world.pointAt(position, offset, lifts[j] || 0);
+      // #27: a transform reshapes a row for narrow cliff stretches,
+      // where the road shrinks and the terrain falls away.
+      const [off, lift] = transform ? transform(i, offset, lifts[j] || 0)
+        : [offset, lifts[j] || 0];
+      const point = world.pointAt(position, off, lift);
       positions.push(point.x, point.y, point.z);
       uvs.push(j / (offsets.length - 1), i * uvScale);
     });
@@ -546,12 +550,17 @@ function buildGuardrails(world, race) {
   const posts = [];
   const rails = [];
   for (let segment = 4; segment < race.SEGMENTS.length - 4; segment += 4) {
-    for (const offset of [-1.24, 1.24]) {
-      if (offset > 0 && race.SEGMENTS[segment].shortcut) continue;
+    for (const side of [-1, 1]) {
+      const seg = race.SEGMENTS[segment];
+      if (side > 0 && seg.shortcut) continue;
       if (segment >= 892 && segment <= 1004) continue; // tunnel walls instead
+      // #27: a narrow cliff stretch has no guardrail to save you --
+      // only edge posts on the lip, so the drop reads as danger.
+      const narrow = seg.narrowAmount > 0.25;
+      const offset = side * (narrow ? seg.roadHalfWidth + 0.14 : 1.24);
       const item = { segment, offset, scale: 1, variant: Math.floor(segment / 4) % 2, zone: "" };
       posts.push(item);
-      rails.push(item);
+      if (!narrow) rails.push(item);
     }
   }
   const pointFor = (item, lift) => world.pointAt(item.segment * race.SEGMENT_LENGTH, item.offset, lift);
@@ -581,6 +590,24 @@ function buildDangerSigns(world, race, track3d) {
     "-1": textTexture("‹‹‹", "#c93b32"),
     "1": textTexture("›››", "#c93b32"),
   };
+  const narrowTexture = textTexture("窄路悬崖", "#c93b32");
+  for (const sign of markers.narrowSigns || []) {
+    const point = world.pointAt(sign.segment * race.SEGMENT_LENGTH, sign.offset);
+    const holder = new THREE.Group();
+    holder.position.set(point.x, point.y, point.z);
+    holder.rotation.y = -point.heading;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 5.6, 7), poleMaterial);
+    pole.position.y = 2.8;
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(7.6, 2.25, 0.3),
+      new THREE.MeshStandardMaterial({ map: narrowTexture, roughness: 0.58 }),
+    );
+    board.position.y = 6.15;
+    board.castShadow = true;
+    board.name = "narrow-sign";
+    holder.add(pole, board);
+    group.add(holder);
+  }
   for (const sign of markers.dangerSigns) {
     const point = world.pointAt(sign.segment * race.SEGMENT_LENGTH, sign.offset);
     const holder = new THREE.Group();
@@ -755,6 +782,9 @@ function buildTrackMeshes(world, race, track3d) {
   const group = new THREE.Group();
 
   const roadMaterial = new THREE.MeshStandardMaterial({ map: roadTexture(), roughness: 0.82 });
+  const cliffMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8a6f52, roughness: 1, flatShading: true, side: THREE.DoubleSide,
+  });
   const chunkRows = 64;
   for (const zone of track3d.SCENERY_ZONES) {
     const terrainMaterial = new THREE.MeshStandardMaterial({ map: groundTexture(zone), roughness: 1 });
@@ -764,28 +794,63 @@ function buildTrackMeshes(world, race, track3d) {
         : [-5.2, -2.4, -1.3, 1.3, 2.4, 5.2];
     const lifts = offsets.length === 4 ? [-0.85, -0.08, -0.08, -0.85]
       : [-2.4, -0.45, -0.08, -0.08, -0.45, -2.4];
+    // #27 narrow cliff stretches: the road ribbon shrinks to the
+    // physics half-width, the shoulder becomes a short lip, and the
+    // terrain inner edge drops into a cliff face instead of grass.
+    const narrowOf = (i) => race.SEGMENTS[Math.min(i, race.SEGMENTS.length - 1)];
+    const roadTransform = (i, offset, lift) =>
+      [offset * narrowOf(i).roadHalfWidth, lift];
+    const shoulderTransform = (i, offset, lift) => {
+      const seg = narrowOf(i);
+      return [Math.sign(offset) * (seg.roadHalfWidth + Math.abs(offset) - 1), lift];
+    };
+    const terrainTransform = (i, offset, lift) => {
+      const seg = narrowOf(i);
+      if (!seg.narrowAmount) return [offset, lift];
+      const inner = Math.abs(offset) <= 1.3;
+      const off = inner
+        ? Math.sign(offset) * (seg.roadHalfWidth + 0.3)
+        : offset;
+      const drop = inner ? -5.2 : -6.2;
+      return [off, lift + (drop - lift) * seg.narrowAmount];
+    };
     for (let start = zone.start; start < zone.end; start += chunkRows) {
       const end = Math.min(zone.end, start + chunkRows);
       const terrain = new THREE.Mesh(
-        ribbonGeometry(world, race, offsets, lifts, 0.16, start, end),
+        ribbonGeometry(world, race, offsets, lifts, 0.16, start, end, terrainTransform),
         terrainMaterial,
       );
       terrain.receiveShadow = true;
       terrain.name = `terrain-${zone.id}`;
       terrain.userData.segmentRange = [start, end];
       const shoulder = new THREE.Mesh(
-        ribbonGeometry(world, race, [-1.3, -1.14, 1.14, 1.3], [-0.015, 0.012, 0.012, -0.015], 0.5, start, end),
+        ribbonGeometry(world, race, [-1.3, -1.14, 1.14, 1.3], [-0.015, 0.012, 0.012, -0.015], 0.5, start, end, shoulderTransform),
         shoulderMaterial,
       );
       shoulder.receiveShadow = true;
       shoulder.userData.segmentRange = [start, end];
       const road = new THREE.Mesh(
-        ribbonGeometry(world, race, [-1.14, -1, 1, 1.14], [0.015, 0.03, 0.03, 0.015], 0.5, start, end),
+        ribbonGeometry(world, race, [-1.14, -1, 1, 1.14], [0.015, 0.03, 0.03, 0.015], 0.5, start, end, roadTransform),
         roadMaterial,
       );
       road.receiveShadow = true;
       road.userData.segmentRange = [start, end];
-      group.add(terrain, shoulder, road);
+      // Rock face between the shoulder lip and the dropped terrain,
+      // so a narrow stretch reads as a cliff, not a floating road.
+      // Away from narrow stretches it collapses flat under the shoulder.
+      const cliffTransform = (i, offset, lift) => {
+        const seg = narrowOf(i);
+        const lip = Math.abs(offset) > 0.995;
+        return [Math.sign(offset) * (seg.roadHalfWidth + (lip ? 0.3 : 0.36)),
+          lip ? -0.02 : -5.2 * seg.narrowAmount - 0.02];
+      };
+      const cliff = new THREE.Mesh(
+        ribbonGeometry(world, race, [-1, -0.99, 0.99, 1], [0, 0, 0, 0], 0.5, start, end, cliffTransform),
+        cliffMaterial,
+      );
+      cliff.name = "narrow-cliff-face";
+      cliff.userData.segmentRange = [start, end];
+      group.add(terrain, shoulder, road, cliff);
     }
   }
 
@@ -1173,7 +1238,11 @@ export function createRenderer({
       model.group.rotation.y = -point.heading
         - descriptor.steer * (descriptor.drifting ? 0.48 : 0.2);
       model.inner.rotation.z = -descriptor.steer * (descriptor.drifting ? 0.24 : 0.13);
-      model.inner.rotation.x = descriptor.boostSeconds > 0 ? -0.045 : 0;
+      // #27: the snail pitches with the rollercoaster grade -- nose
+      // up the climb, nose down the dive (head is towards -z).
+      const gradePitch = Math.atan2(segment.y2 - segment.y1, 400);
+      model.inner.rotation.x = gradePitch * 0.85
+        + (descriptor.boostSeconds > 0 ? -0.045 : 0);
       model.group.visible = descriptor.connected || descriptor.kind !== "remote";
       model.stalks.forEach((stalk, i) => {
         stalk.rotation.z = Math.sin(clock * 5 + i * 1.7 + descriptor.position * 0.002) * 0.08

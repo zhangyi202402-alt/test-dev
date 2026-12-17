@@ -68,6 +68,8 @@ export const MAX_ADVANCE_PER_SECOND = MAX_SPEED * 1.42;
  * fall, so it can sit a little past the safe point, still slow. */
 export const RESPAWN_POINTS = [
   { position: 1600, x: 0 },
+  { position: 39000, x: 0 },   // #27 narrow-1 entry
+  { position: 55000, x: 0 },   // #27 narrow-2 entry
   { position: 86800, x: 0.35 },
   { position: 94000, x: 1.82 },
   { position: 99000, x: 1.82 },

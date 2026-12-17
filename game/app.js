@@ -167,6 +167,7 @@
       segIndex >= zone.startSeg && segIndex <= zone.fallEndSeg);
     const nearEdge = Boolean(danger) && !state.guardZoneId
       && (danger.id === "bridge" ? state.playerX > 2.05
+        : danger.kind === "narrow" ? Math.abs(state.playerX) > 0.48
         : Math.abs(state.playerX) > 1.25);
     const note = state.phase !== "running" ? ""
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
