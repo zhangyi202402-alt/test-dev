@@ -149,9 +149,28 @@
       text(`${state.rivals.length + 1}`, pad + big * 0.42, pad + big * 0.62, big, "#ffffff", "center", 900);
       text("人同局", pad + big * 0.42, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
     } else {
-      text(`${R.racePosition(state)}`, pad + big * 0.42, pad + big * 0.62, big, "#ffffff", "center", 900);
+      const rankFlash = state.rankNoticeSeconds > 0
+        ? (state.rankDelta > 0 ? "#3dff9a" : "#ffd166") : "#ffffff";
+      text(`${R.racePosition(state)}`, pad + big * 0.42, pad + big * 0.62, big, rankFlash, "center", 900);
       text("/ 6", pad + big * 1.02, pad + big * 0.78, big * 0.42, "rgba(255,255,255,.85)", "left", 800);
       text("名次", pad + big * 0.42, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
+      // Nearest-rival gap pill (#28) under the rank box: who is
+      // chasing you, or who you are chasing, and by how much.
+      // 260 track units read as about a metre at the HUD speed scale.
+      const nearest = R.rivalGaps(state).nearest;
+      if (nearest && state.phase === "running") {
+        const metres = Math.max(1, Math.round(nearest.gap / 260));
+        const label = nearest.direction === "ahead"
+          ? `前方 ${nearest.name} · ${metres}m`
+          : `身后 ${nearest.name} 紧追 · ${metres}m`;
+        const size = clamp(big * 0.34, 13, 19);
+        ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const w = Math.min(W - pad * 2, ctx.measureText(label).width + 34);
+        const y = pad + big * 1.42 + 22;
+        roundRect(pad - 8, y - size * 0.85, w, size * 1.7, size * 0.85, "rgba(8,30,20,.52)");
+        circle(pad + 8, y, size * 0.34, nearest.color || "#3b82c4");
+        text(label, pad + 8 + size * 0.62, y, size, "#ffffff", "left", 800);
+      }
     }
 
     text(fmt(state.elapsedMs), W / 2, pad + 42, clamp(big * 0.62, 24, 42), "#ffffff", "center", 900);
@@ -184,6 +203,21 @@
         (W - 28) / Math.max(1, note.length));
       text(note, W / 2, H * (state.multiplayer ? 0.25 : 0.17), noteSize,
         alarming || state.surface === "grass" ? "#ffd166" : "#3dff9a", "center", 900);
+    }
+
+    // Rank change notice (#28): big, brief, below the note line so
+    // it never covers the road centre or the danger warnings.
+    if (!state.multiplayer && state.phase === "running" && state.rankNoticeSeconds > 0) {
+      const gained = state.rankDelta > 0;
+      const label = gained
+        ? `▲ 超越！第 ${R.racePosition(state)} 名`
+        : `▼ 被超过了 · 第 ${R.racePosition(state)} 名`;
+      ctx.save();
+      ctx.globalAlpha = clamp(state.rankNoticeSeconds / 0.45, 0, 1);
+      text(label, W / 2, H * 0.245,
+        clamp(Math.min(W, H) * 0.055, 22, 44),
+        gained ? "#3dff9a" : "#ffd166", "center", 900);
+      ctx.restore();
     }
 
     if (state.drifting || state.driftCharge > 0.1) {
@@ -233,7 +267,7 @@
           <span><b>空格</b> 漂移/刹车</span>
           <span>手机按屏幕左/右，另有漂移按钮</span>
         </div>
-        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。</p>`;
+        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。</p>`;
       startButton.hidden = false;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
@@ -356,9 +390,26 @@
       guardZoneId: params.has("notice") ? "bridge" : null,
       countdown: Number(params.get("countdown") || 2.4) };
     state.surface = R.surfaceAt(state.position, state.playerX);
+    // ?demo&pack puts the rivals in a tight chasing pack around the
+    // player; ?rankup / ?rankdown show the rank-change notice.
+    const offsets = params.has("lead")
+      ? [-9800, -7600, -5600, -3800, -1500]
+      : params.has("pack")
+        ? [1100, 2400, -1300, -2900, 4300]
+        : [2600, 6200, 11000, -4000, 17000];
+    // Leading demo: nearest chaser tucked to the side so it stays
+    // in frame behind the player instead of hiding the player.
+    const lanes = params.has("lead")
+      ? [-0.5, 0.45, -0.2, 0.6, -0.72]
+      : [-0.5, 0.45, -0.2, 0.6, 0.1];
     state.rivals = state.rivals.map((rival, i) => ({ ...rival,
-      position: state.position + [2600, 6200, 11000, -4000, 17000][i],
-      x: [-0.5, 0.45, -0.2, 0.6, 0.1][i], speed: 7600 }));
+      position: state.position + offsets[i],
+      x: lanes[i], speed: 7600 }));
+    state.rank = R.racePosition(state);
+    if (params.has("rankup") || params.has("rankdown")) {
+      state.rankDelta = params.has("rankup") ? 1 : -1;
+      state.rankNoticeSeconds = 1.6;
+    }
     clock = 4.2;
   }
 
