@@ -41,6 +41,17 @@
   window.addEventListener("resize", resize);
   resize();
 
+  const qualityModes = ["auto", "high", "medium", "low"];
+  let qualityMode = qualityModes.includes(params.get("quality"))
+    ? params.get("quality") : "auto";
+  function setQuality(mode) {
+    if (!qualityModes.includes(mode)) return qualityMode;
+    qualityMode = mode;
+    if (renderer3d) renderer3d.setQualityMode(mode);
+    statusEl.textContent = `画质：${{ auto: "自动", high: "高", medium: "中", low: "低" }[mode]}`;
+    return qualityMode;
+  }
+
   function showWebglFallback() {
     rendererFailed = true;
     document.body.classList.add("webgl-unavailable");
@@ -59,7 +70,14 @@
         canvas,
         race: R,
         track3d: window.TurboTrack3D,
+        qualityMode,
         onContextLost: showWebglFallback,
+        onContextRestored: () => {
+          rendererFailed = false;
+          document.body.classList.remove("webgl-unavailable");
+          if (fallbackEl) fallbackEl.hidden = true;
+          render(0);
+        },
       });
       renderer3d.resize(W, H);
       renderer3d.render(state, clock, 0);
@@ -185,7 +203,7 @@
     hint.style.display = state.phase === "running" ? "" : "none";
     hint.textContent = state.multiplayer
       ? "← / → 或 A / D 转向 · 空格漂移/刹车"
-      : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始";
+      : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
     if (state.phase === "ready" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "在房间大厅等待开始";
@@ -264,6 +282,11 @@
     if (!state.multiplayer && (event.key === "r" || event.key === "R")) {
       begin(); state = R.startRace(R.restartRace()); return;
     }
+    if (event.key === "q" || event.key === "Q") {
+      const next = qualityModes[(qualityModes.indexOf(qualityMode) + 1) % qualityModes.length];
+      setQuality(next);
+      return;
+    }
     const control = keys[event.key];
     if (!control) return;
     event.preventDefault();
@@ -324,6 +347,8 @@
     get rendererReady() { return Boolean(renderer3d && !rendererFailed); },
     get rendererFailed() { return rendererFailed; },
     rendererStats: () => renderer3d ? renderer3d.stats() : null,
+    setQuality,
+    get qualityMode() { return qualityMode; },
   };
 
   loadRenderer().then(() => render(0));

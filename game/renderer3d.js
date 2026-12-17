@@ -1,4 +1,8 @@
 import * as THREE from "./vendor/three.module.min.js";
+import {
+  createEffects, createQualityController, effectState, initialTier,
+  normalizeQualityMode,
+} from "./effects3d.js";
 
 /*
  * True-3D renderer for Issue #20.
@@ -1023,7 +1027,9 @@ function createSnailModel(descriptor) {
   return { group, inner, stalks, scarf, setLabel };
 }
 
-export function createRenderer({ canvas, race, track3d, onContextLost }) {
+export function createRenderer({
+  canvas, race, track3d, onContextLost, onContextRestored, qualityMode = "auto",
+}) {
   const world = track3d.createWorld(race);
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -1038,10 +1044,10 @@ export function createRenderer({ canvas, race, track3d, onContextLost }) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x79bde8);
-  scene.fog = new THREE.Fog(0xb9dcc9, 260, 1150);
+  scene.fog = new THREE.Fog(0xcfe8dd, 260, 1050);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1800);
 
-  const hemisphere = new THREE.HemisphereLight(0xd9f2ff, 0x4d7a45, 1.65);
+  const hemisphere = new THREE.HemisphereLight(0xd9f2ff, 0x4d7a45, 1.5);
   scene.add(hemisphere);
   const sun = new THREE.DirectionalLight(0xfff2cf, 2.5);
   sun.castShadow = true;
@@ -1056,27 +1062,85 @@ export function createRenderer({ canvas, race, track3d, onContextLost }) {
 
   const track = buildTrackMeshes(world, race, track3d);
   scene.add(track.group);
+  const effects = createEffects(THREE, scene);
+  const quality = createQualityController({
+    mode: normalizeQualityMode(qualityMode),
+    tier: initialTier({
+      width: window.innerWidth,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      saveData: Boolean(navigator.connection && navigator.connection.saveData),
+    }),
+  });
 
   const snails = new Map();
   const cameraPosition = new THREE.Vector3();
   const cameraTarget = new THREE.Vector3();
   let cameraReady = false;
   let lastState = null;
-  let qualityLevel = 0;
-  let frameCount = 0;
-  let frameTimeTotal = 0;
   let lastFrameAt = 0;
   let viewport = { width: 1, height: 1 };
+  let appliedTier = null;
 
   canvas.addEventListener("webglcontextlost", (event) => {
     event.preventDefault();
+    lastFrameAt = 0;
+    quality.resetTiming();
     if (onContextLost) onContextLost();
   });
+  canvas.addEventListener("webglcontextrestored", () => {
+    appliedTier = null;
+    applyQuality(true);
+    resize(viewport.width, viewport.height);
+    if (onContextRestored) onContextRestored();
+  });
+  document.addEventListener("visibilitychange", () => {
+    // A background tab pause is not a slow frame; do not downgrade for it.
+    lastFrameAt = 0;
+    quality.resetTiming();
+  });
+
+  function applyQuality(force = false) {
+    if (!force && appliedTier === quality.tier) return;
+    appliedTier = quality.tier;
+    const settings = quality.settings;
+    renderer.toneMappingExposure = settings.exposure;
+    renderer.shadowMap.enabled = settings.shadows;
+    sun.castShadow = settings.shadows;
+    if (sun.shadow.mapSize.x !== settings.shadowMapSize) {
+      sun.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
+    }
+    const extent = settings.shadowExtent;
+    sun.shadow.camera.left = -extent;
+    sun.shadow.camera.right = extent;
+    sun.shadow.camera.top = extent;
+    sun.shadow.camera.bottom = -extent;
+    sun.shadow.camera.far = extent * 3.6;
+    sun.shadow.camera.updateProjectionMatrix();
+    scene.fog.near = settings.fogNear;
+    scene.fog.far = settings.fogFar;
+    camera.far = settings.cameraFar;
+    camera.updateProjectionMatrix();
+    effects.setBudget(settings.particleBudget);
+    scene.traverse((object) => {
+      if (object.material) object.material.needsUpdate = true;
+    });
+  }
+
+  function setQualityMode(mode) {
+    quality.setMode(mode);
+    applyQuality();
+    resize(viewport.width, viewport.height);
+    return quality.tier;
+  }
 
   function resize(width, height) {
     viewport = { width, height };
-    const cap = qualityLevel === 0 ? (width < 760 ? 1.35 : 1.5)
-      : qualityLevel === 1 ? 1 : 0.72;
+    applyQuality();
+    const cap = quality.settings.pixelRatioCap * (width < 760 ? 0.9 : 1);
     const pixelRatio = Math.min(window.devicePixelRatio || 1, cap);
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
@@ -1151,14 +1215,16 @@ export function createRenderer({ canvas, race, track3d, onContextLost }) {
       cameraPosition.lerp(desiredPosition, positionK);
       cameraTarget.lerp(desiredTarget, targetK);
     }
-    if (state.surface === "grass" && state.speed > 900) {
-      cameraPosition.y += Math.sin(performance.now() * 0.045) * 0.12;
+    const fx = effectState({ ...state, maxSpeed: race.MAX_SPEED });
+    if (fx.shake > 0) {
+      cameraPosition.y += Math.sin(performance.now() * 0.045) * 0.16 * fx.shake;
+      cameraPosition.x += Math.sin(performance.now() * 0.037) * 0.07 * fx.shake;
     }
     camera.position.copy(cameraPosition);
     camera.lookAt(cameraTarget);
     const baseFov = camera.aspect < 0.75 ? 70 : camera.aspect < 1.15 ? 65 : 60;
     const speedFov = baseFov + clamp(state.speed / race.MAX_SPEED, 0, 1.3) * 4
-      + (state.boostSeconds > 0 ? 3 : 0);
+      + fx.fovBoost;
     if (Math.abs(camera.fov - speedFov) > 0.05) {
       camera.fov = lerp(camera.fov, speedFov, dt > 0 ? 1 - Math.exp(-dt * 4) : 1);
       camera.updateProjectionMatrix();
@@ -1169,24 +1235,15 @@ export function createRenderer({ canvas, race, track3d, onContextLost }) {
 
   function adaptQuality() {
     const now = performance.now();
-    if (lastFrameAt) {
-      frameTimeTotal += now - lastFrameAt;
-      frameCount++;
+    if (lastFrameAt && !document.hidden) {
+      const before = quality.tier;
+      quality.sample(now - lastFrameAt);
+      if (quality.tier !== before) {
+        applyQuality();
+        resize(viewport.width, viewport.height);
+      }
     }
     lastFrameAt = now;
-    if ((frameCount < 10 && frameTimeTotal < 3000) || qualityLevel >= 2) return;
-    const average = frameTimeTotal / frameCount;
-    frameCount = 0;
-    frameTimeTotal = 0;
-    if (average <= 42) return;
-    qualityLevel++;
-    if (qualityLevel === 2) {
-      renderer.shadowMap.enabled = false;
-      scene.traverse((object) => {
-        if (object.material) object.material.needsUpdate = true;
-      });
-    }
-    resize(viewport.width, viewport.height);
   }
 
   function cullScenery(state) {
@@ -1204,6 +1261,17 @@ export function createRenderer({ canvas, race, track3d, onContextLost }) {
     lastState = state;
     syncSnails(state, clock);
     updateCamera(state, dt);
+    const frame = world.frameAt(state.position);
+    const origin = world.pointAt(state.position, state.playerX, 0.1);
+    effects.update({
+      state: { ...state, maxSpeed: race.MAX_SPEED },
+      dt,
+      clock,
+      origin,
+      forward: frame.forward,
+      right: frame.right,
+      camera,
+    });
     track.boostMaterial.opacity = 0.82 + Math.sin(clock * 7) * 0.14;
     renderer.render(scene, camera);
   }
@@ -1211,6 +1279,7 @@ export function createRenderer({ canvas, race, track3d, onContextLost }) {
   return {
     render,
     resize,
+    setQualityMode,
     world,
     stats: () => {
       let nanGeometries = 0;
@@ -1244,7 +1313,12 @@ export function createRenderer({ canvas, race, track3d, onContextLost }) {
         triangles: renderer.info.render.triangles,
         snails: snails.size,
         nanGeometries,
-        qualityLevel,
+        qualityTier: quality.tier,
+        qualityMode: quality.mode,
+        fps: quality.fps,
+        pixelRatio: renderer.getPixelRatio(),
+        shadows: renderer.shadowMap.enabled,
+        ...effects.stats(),
         nanNames,
         phase: lastState && lastState.phase,
       };

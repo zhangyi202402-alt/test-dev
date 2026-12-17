@@ -28,9 +28,9 @@ class SceneryRendererTests(unittest.TestCase):
         ):
             self.assertIn(text, renderer)
         self.assertNotRegex(renderer, r"https?://")
-        # Issue #22 owns new lighting/effects and quality tiers; #21 only
-        # keeps the adaptive fallback that already shipped in #20.
-        self.assertIn("qualityLevel", renderer)
+        # Issue #22 owns new lighting/effects and quality tiers; after the
+        # #21/#22 integration the renderer exposes the tier as qualityTier.
+        self.assertIn("qualityTier", renderer)
 
 
 @unittest.skipUnless(shutil.which("node"), "node exercises the scenery plan")
