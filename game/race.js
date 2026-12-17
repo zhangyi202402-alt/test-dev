@@ -411,6 +411,11 @@
    */
   const RIVAL_TUNING = {
     paceScale: 1,
+    // #32 playtest tuning: rivals run this much faster on the
+    // rollercoaster front only (tapering back to 1 by segment 684),
+    // so the first levels keep the pack on your tail without making
+    // the unchanged desert/tunnel back any harder.
+    frontPaceScale: 1.02,
     bendLiftPerCurve: 0.045,
     bendLiftMax: 0.24,
     narrowLiftMax: 0.08,
@@ -431,6 +436,7 @@
   function resolveRivalTuning(overrides) {
     const t = { ...RIVAL_TUNING, ...(overrides || {}) };
     t.paceScale = clamp(Number(t.paceScale) || 1, 0.5, 1.5);
+    t.frontPaceScale = clamp(Number(t.frontPaceScale) || 1, 0.5, 1.3);
     t.bendLiftPerCurve = clamp(Number(t.bendLiftPerCurve) || 0, 0, 0.3);
     t.bendLiftMax = clamp(Number(t.bendLiftMax) || 0, 0, 0.8);
     t.narrowLiftMax = clamp(Number(t.narrowLiftMax) || 0, 0, 0.5);
@@ -463,10 +469,14 @@
     const t = resolveRivalTuning(tuning);
     const seg = segmentAt(rival.position);
     const bend = Math.abs(seg.curve);
-    let target = MAX_SPEED * rival.pace * t.paceScale
+    const frontPace = seg.index < FRONT_END_SEGMENT
+      ? lerp(1, t.frontPaceScale,
+          clamp((FRONT_END_SEGMENT - seg.index) / 60, 0, 1))
+      : 1;
+    let target = MAX_SPEED * rival.pace * t.paceScale * frontPace
       * (1 - Math.min(t.bendLiftMax, bend * t.bendLiftPerCurve))
       * (1 - t.narrowLiftMax * (seg.narrowAmount || 0))
-      + gradeTopDelta(seg) * rival.pace * t.paceScale;
+      + gradeTopDelta(seg) * rival.pace * t.paceScale * frontPace;
     target *= rubberBandFactor(rival.position - playerZ, t);
     return Math.max(0, target);
   }
