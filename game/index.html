@@ -22,6 +22,38 @@
     <button type="button" class="pad pad-drift" data-control="drift">漂移</button>
   </div>
 
+  <button id="thrill-button" type="button" aria-haspopup="dialog"
+    aria-controls="thrill-panel">刺激设置</button>
+
+  <section id="thrill-panel" role="dialog" aria-modal="false"
+    aria-labelledby="thrill-title" hidden>
+    <div class="room-heading">
+      <h2 id="thrill-title">画面声音刺激</h2>
+      <span>只影响紧张感</span>
+    </div>
+    <p class="room-guide">快掉下去或对手逼近时的提醒强弱，画面和声音分开调。调弱或关掉不改变赛道、对手和掉落规则，关掉也能正常完赛；选择会保存在这台设备上。</p>
+    <div class="thrill-row">
+      <span class="thrill-label">画面刺激</span>
+      <div class="thrill-choices" role="group" aria-label="画面刺激强度">
+        <button type="button" data-thrill-visual="strong">强</button>
+        <button type="button" data-thrill-visual="weak">弱</button>
+        <button type="button" data-thrill-visual="off">关</button>
+      </div>
+    </div>
+    <div class="thrill-row">
+      <span class="thrill-label">声音刺激</span>
+      <div class="thrill-choices" role="group" aria-label="声音刺激强度">
+        <button type="button" data-thrill-audio="strong">强</button>
+        <button type="button" data-thrill-audio="weak">弱</button>
+        <button type="button" data-thrill-audio="off">关</button>
+      </div>
+    </div>
+    <p id="thrill-summary" role="status" aria-live="polite"></p>
+    <div class="room-row">
+      <button id="thrill-close" type="button">完成</button>
+    </div>
+  </section>
+
   <p id="hint">← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始</p>
   <p id="race-status" class="sr-only" aria-live="polite">准备好后开始比赛</p>
 
@@ -119,6 +151,8 @@
 
   <script src="race.js"></script>
   <script src="danger.js"></script>
+  <script src="danger-audio.js"></script>
+  <script src="thrill-settings.js"></script>
   <script src="track3d.js"></script>
   <script src="app.js"></script>
   <script src="multiplayer.js"></script>
