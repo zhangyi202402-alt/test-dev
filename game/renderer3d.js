@@ -269,11 +269,350 @@ function setInstance(mesh, index, point, scale, rotationY = 0, scaleY = null) {
   mesh.setMatrixAt(index, matrix);
 }
 
-function buildScenery(world, race) {
+function groundTexture(zone) {
+  const palettes = {
+    mountain: ["#5f9c46", "#6fae52", "#4d8439"],
+    city: ["#7d858d", "#8b939b", "#6e767e"],
+    coast: ["#d8c58f", "#e5d3a2", "#c3ab72"],
+    desert: ["#d9a960", "#e8bc78", "#c48f45"],
+    "tunnel-festival": ["#6d8f57", "#7ca166", "#5b7d49"],
+  };
+  const [base, light, dark] = palettes[zone.id] || palettes.mountain;
+  return canvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+    let seed = 4409 + zone.start;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    if (zone.id === "city") {
+      ctx.strokeStyle = "rgba(45,52,58,.35)";
+      ctx.lineWidth = 3;
+      for (let i = 0; i <= 4; i++) {
+        ctx.beginPath(); ctx.moveTo(i * 64, 0); ctx.lineTo(i * 64, h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i * 64); ctx.lineTo(w, i * 64); ctx.stroke();
+      }
+    }
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillStyle = rand() > 0.5 ? light : dark;
+      const size = zone.id === "desert" || zone.id === "coast" ? 2.4 : 1.7;
+      ctx.fillRect(rand() * w, rand() * h, size, size);
+    }
+  }, 16, 16);
+}
+
+function buildingTexture() {
+  return canvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = "#d8d2c4";
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 18; y < h - 18; y += 34) {
+      for (let x = 16; x < w - 16; x += 36) {
+        ctx.fillStyle = (x + y) % 72 ? "#31566e" : "#e9c46a";
+        ctx.fillRect(x, y, 22, 20);
+        ctx.fillStyle = "rgba(255,255,255,.28)";
+        ctx.fillRect(x + 3, y + 3, 7, 14);
+      }
+    }
+  });
+}
+
+function setInstanceTransform(mesh, index, point, scale, rotationY = 0, rotationZ = 0, rotationX = 0) {
+  const matrix = new THREE.Matrix4();
+  const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(rotationX, rotationY, rotationZ, "YXZ"));
+  matrix.compose(
+    new THREE.Vector3(point.x, point.y, point.z),
+    quaternion,
+    new THREE.Vector3(scale.x, scale.y, scale.z),
+  );
+  mesh.setMatrixAt(index, matrix);
+}
+
+function chunkedInstanced(group, items, geometry, material, transform, options = {}) {
+  const chunks = new Map();
+  for (const item of items) {
+    const key = Math.floor(item.segment / 72);
+    if (!chunks.has(key)) chunks.set(key, []);
+    chunks.get(key).push(item);
+  }
+  for (const chunk of chunks.values()) {
+    const mesh = new THREE.InstancedMesh(geometry, material, chunk.length);
+    chunk.forEach((item, index) => transform(mesh, index, item));
+    mesh.castShadow = Boolean(options.castShadow);
+    mesh.receiveShadow = options.receiveShadow !== false;
+    mesh.name = options.name || "scenery-instance";
+    mesh.userData.segmentRange = [
+      Math.min(...chunk.map((item) => item.segment)),
+      Math.max(...chunk.map((item) => item.segment)),
+    ];
+    if (mesh.computeBoundingSphere) mesh.computeBoundingSphere();
+    group.add(mesh);
+  }
+  return chunks.size;
+}
+
+function buildEnvironmentZones(world, race, track3d) {
+  const group = new THREE.Group();
+  const sceneryPlan = track3d.createSceneryPlan(race);
+  const byKind = (kind) => sceneryPlan.filter((item) => item.kind === kind);
+  const pointFor = (item, lift = 0, lateral = item.offset) =>
+    world.pointAt(item.segment * race.SEGMENT_LENGTH, lateral, lift);
+  const std = (color, roughness = 0.88, extra = {}) =>
+    new THREE.MeshStandardMaterial({ color, roughness, ...extra });
+
+  // Shared geometries/materials: hundreds of placements, a handful of assets.
+  const trunkGeometry = new THREE.CylinderGeometry(0.34, 0.58, 6.4, 7);
+  const trunkMaterial = std(0x6b4a2f, 0.92);
+  const pineGeometry = new THREE.ConeGeometry(3.1, 9.5, 8);
+  const pineMaterial = std(0x256b45, 0.9, { flatShading: true });
+  chunkedInstanced(group, byKind("pine"), trunkGeometry, trunkMaterial, (mesh, i, item) => {
+    const p = pointFor(item, 3.2 * item.scale);
+    setInstance(mesh, i, p, item.scale, item.segment);
+  }, { castShadow: true, name: "pine-trunk" });
+  for (let layer = 0; layer < 3; layer++) {
+    chunkedInstanced(group, byKind("pine"), pineGeometry, pineMaterial, (mesh, i, item) => {
+      const p = pointFor(item, (7 + layer * 3.1) * item.scale);
+      const width = item.scale * (1.08 - layer * 0.24);
+      setInstanceTransform(mesh, i, p, { x: width, y: item.scale * 0.72, z: width }, item.segment + layer);
+    }, { castShadow: true, name: "pine-canopy" });
+  }
+
+  const canopyGeometry = new THREE.SphereGeometry(2.8, 8, 6);
+  const canopyMaterial = std(0x3d8b4f, 0.88, { flatShading: true });
+  chunkedInstanced(group, byKind("tree"), trunkGeometry, trunkMaterial, (mesh, i, item) => {
+    setInstance(mesh, i, pointFor(item, 3.1 * item.scale), item.scale, item.segment);
+  }, { castShadow: true, name: "tree-trunk" });
+  for (let blob = 0; blob < 3; blob++) {
+    chunkedInstanced(group, byKind("tree"), canopyGeometry, canopyMaterial, (mesh, i, item) => {
+      const base = pointFor(item);
+      const dx = [-1.5, 0, 1.5][blob] * item.scale;
+      const dz = [0.3, -0.2, 0.25][blob] * item.scale;
+      setInstance(mesh, i, {
+        x: base.x + base.right.x * dx + base.forward.x * dz,
+        y: base.y + (6.4 + (blob === 1 ? 1.1 : 0)) * item.scale,
+        z: base.z + base.right.z * dx + base.forward.z * dz,
+      }, item.scale * (blob === 1 ? 1.08 : 0.82), item.segment + blob);
+    }, { castShadow: true, name: "tree-canopy" });
+  }
+
+  const buildingGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const buildingMaterial = new THREE.MeshStandardMaterial({ map: buildingTexture(), roughness: 0.78 });
+  const roofMaterial = std(0x8c4a3c, 0.82, { flatShading: true });
+  const buildingColors = [0xf2e3c6, 0xd9e6ee, 0xe8c7b8, 0xcfe0d2, 0xf0d49a, 0xd8d2e8];
+  chunkedInstanced(group, byKind("building"), buildingGeometry, buildingMaterial, (mesh, i, item) => {
+    const height = 17 + item.scale * 17;
+    const width = 11 + (item.variant % 3) * 3.5;
+    const p = pointFor(item, height / 2 - 0.4);
+    setInstanceTransform(mesh, i, p, { x: width, y: height, z: width * 0.82 }, -p.heading);
+    mesh.setColorAt(i, new THREE.Color(buildingColors[item.variant % buildingColors.length]));
+  }, { castShadow: true, name: "building" });
+  chunkedInstanced(group, byKind("building"), new THREE.ConeGeometry(0.72, 0.32, 4), roofMaterial, (mesh, i, item) => {
+    const height = 17 + item.scale * 17;
+    const width = 11 + (item.variant % 3) * 3.5;
+    const p = pointFor(item, height + width * 0.11);
+    setInstanceTransform(mesh, i, p, { x: width, y: width, z: width * 0.82 }, -p.heading + Math.PI / 4);
+  }, { castShadow: true, name: "building-roof" });
+
+  const lampPoleGeometry = new THREE.CylinderGeometry(0.16, 0.24, 8.6, 7);
+  const lampPoleMaterial = std(0x46515c, 0.62);
+  const lampHeadGeometry = new THREE.BoxGeometry(1.5, 0.42, 0.72);
+  const lampHeadMaterial = new THREE.MeshStandardMaterial({
+    color: 0xfff0b3, emissive: 0xffd66e, emissiveIntensity: 0.55, roughness: 0.4,
+  });
+  chunkedInstanced(group, byKind("lamp"), lampPoleGeometry, lampPoleMaterial, (mesh, i, item) => {
+    setInstance(mesh, i, pointFor(item, 4.3), 1, item.segment);
+  }, { castShadow: true, name: "lamp-pole" });
+  chunkedInstanced(group, byKind("lamp"), lampHeadGeometry, lampHeadMaterial, (mesh, i, item) => {
+    const p = pointFor(item, 8.75, item.offset - Math.sign(item.offset) * 0.035);
+    setInstanceTransform(mesh, i, p, { x: 1, y: 1, z: 1 }, -p.heading);
+  }, { name: "lamp-head" });
+
+  // Palms lean over the coast road without entering the racing line.
+  chunkedInstanced(group, byKind("palm"), trunkGeometry, std(0x8a6a42, 0.92), (mesh, i, item) => {
+    const p = pointFor(item, 4.6 * item.scale);
+    setInstanceTransform(mesh, i, p, { x: item.scale * 0.72, y: item.scale * 1.55, z: item.scale * 0.72 },
+      -p.heading, Math.sign(item.offset) * 0.16);
+  }, { castShadow: true, name: "palm-trunk" });
+  const frondGeometry = new THREE.ConeGeometry(0.55, 6.8, 5);
+  const frondMaterial = std(0x2e9e62, 0.86, { flatShading: true });
+  for (let frond = 0; frond < 6; frond++) {
+    chunkedInstanced(group, byKind("palm"), frondGeometry, frondMaterial, (mesh, i, item) => {
+      const base = pointFor(item, 10.2 * item.scale, item.offset - Math.sign(item.offset) * 0.07);
+      const angle = frond / 6 * Math.PI * 2 + item.segment;
+      const p = {
+        x: base.x + Math.cos(angle) * 2.35 * item.scale,
+        y: base.y - 0.75 * item.scale,
+        z: base.z + Math.sin(angle) * 2.35 * item.scale,
+      };
+      setInstanceTransform(mesh, i, p, { x: item.scale, y: item.scale, z: item.scale * 0.42 }, -angle, Math.PI / 2.65);
+    }, { castShadow: true, name: "palm-frond" });
+  }
+
+  const cactusMaterial = std(0x3f8f5f, 0.82, { flatShading: true });
+  chunkedInstanced(group, byKind("cactus"), new THREE.CapsuleGeometry(0.72, 4.8, 4, 8), cactusMaterial, (mesh, i, item) => {
+    setInstance(mesh, i, pointFor(item, 3.1 * item.scale), item.scale, item.segment);
+  }, { castShadow: true, name: "cactus" });
+  for (const sideSign of [-1, 1]) {
+    chunkedInstanced(group, byKind("cactus"), new THREE.CapsuleGeometry(0.42, 2.2, 4, 7), cactusMaterial, (mesh, i, item) => {
+      const base = pointFor(item);
+      setInstance(mesh, i, {
+        x: base.x + base.right.x * sideSign * 1.05 * item.scale,
+        y: base.y + 3.7 * item.scale,
+        z: base.z + base.right.z * sideSign * 1.05 * item.scale,
+      }, item.scale, item.segment + sideSign);
+    }, { castShadow: true, name: "cactus-arm" });
+  }
+
+  chunkedInstanced(group, byKind("dune"), new THREE.SphereGeometry(1, 10, 6), std(0xe0aa5e, 1, { flatShading: true }), (mesh, i, item) => {
+    const p = pointFor(item, -1.2);
+    setInstanceTransform(mesh, i, p, { x: 34 * item.scale, y: 7.5 * item.scale, z: 20 * item.scale }, -p.heading);
+  }, { name: "dune" });
+  chunkedInstanced(group, byKind("mountain"), new THREE.ConeGeometry(1, 1, 7), std(0x667b74, 1, { flatShading: true }), (mesh, i, item) => {
+    const p = pointFor(item, 18 * item.scale - 3);
+    setInstanceTransform(mesh, i, p, { x: 38 * item.scale, y: 40 * item.scale, z: 34 * item.scale }, item.segment * 0.31);
+  }, { name: "mountain" });
+  chunkedInstanced(group, byKind("mountain"), new THREE.ConeGeometry(1, 1, 7), std(0xf4f7f5, 0.92, { flatShading: true }), (mesh, i, item) => {
+    const p = pointFor(item, 32 * item.scale - 3);
+    setInstanceTransform(mesh, i, p, { x: 12.5 * item.scale, y: 13 * item.scale, z: 11 * item.scale }, item.segment * 0.31);
+  }, { name: "mountain-snow" });
+  chunkedInstanced(group, byKind("rock"), new THREE.DodecahedronGeometry(1.6, 0), std(0x8d949c, 0.96, { flatShading: true }), (mesh, i, item) => {
+    setInstance(mesh, i, pointFor(item, 0.85 * item.scale), item.scale, item.segment * 0.43);
+  }, { castShadow: true, name: "rock" });
+
+  chunkedInstanced(group, byKind("buoy"), new THREE.CylinderGeometry(0.85, 1.15, 2.6, 9), std(0xe4572e, 0.7), (mesh, i, item) => {
+    setInstance(mesh, i, pointFor(item, -1.7), item.scale, item.segment);
+  }, { name: "buoy" });
+  chunkedInstanced(group, byKind("signpost"), lampPoleGeometry, std(0x6d4a26, 0.9), (mesh, i, item) => {
+    setInstanceTransform(mesh, i, pointFor(item, 3.4), { x: 0.8, y: 0.8, z: 0.8 }, item.segment);
+  }, { castShadow: true, name: "signpost-pole" });
+  chunkedInstanced(group, byKind("signpost"), new THREE.BoxGeometry(4.8, 1.55, 0.28),
+    new THREE.MeshStandardMaterial({ map: textTexture("蜗牛赛道 ›", "#ffcf4d", "#4a2c04"), roughness: 0.68 }), (mesh, i, item) => {
+    const p = pointFor(item, 6.7);
+    setInstanceTransform(mesh, i, p, { x: 1, y: 1, z: 1 }, -p.heading);
+    mesh.setColorAt(i, new THREE.Color([0xffcf4d, 0x7fd1ae, 0xf6a6c1, 0x9ec5e5][item.variant % 4]));
+  }, { castShadow: true, name: "signpost-board" });
+
+  // Spectator stands: stepped original bleachers, roof and instanced crowd.
+  const standMaterial = std(0x51606d, 0.8);
+  const standRoofMaterial = std(0xc94f42, 0.76, { flatShading: true });
+  for (let step = 0; step < 3; step++) {
+    chunkedInstanced(group, byKind("spectator-stand"), buildingGeometry, standMaterial, (mesh, i, item) => {
+      const p = pointFor(item, 1.2 + step * 1.55, item.offset + Math.sign(item.offset) * step * 0.055);
+      setInstanceTransform(mesh, i, p, { x: 3.2, y: 2.4 + step * 0.7, z: 22 }, -p.heading);
+    }, { castShadow: true, name: "spectator-stand" });
+  }
+  chunkedInstanced(group, byKind("spectator-stand"), buildingGeometry, standRoofMaterial, (mesh, i, item) => {
+    const p = pointFor(item, 10.6, item.offset + Math.sign(item.offset) * 0.09);
+    setInstanceTransform(mesh, i, p, { x: 8.5, y: 0.65, z: 24 }, -p.heading);
+  }, { castShadow: true, name: "spectator-roof" });
+  const crowd = [];
+  byKind("spectator-stand").forEach((item) => {
+    for (let n = 0; n < 30; n++) crowd.push({ ...item, crowdIndex: n });
+  });
+  chunkedInstanced(group, crowd, new THREE.SphereGeometry(0.52, 6, 5), std(0xffffff, 0.72), (mesh, i, item) => {
+    const row = Math.floor(item.crowdIndex / 10);
+    const along = (item.crowdIndex % 10 - 4.5) * 2.05;
+    const base = pointFor(item, 3.25 + row * 1.55, item.offset + Math.sign(item.offset) * row * 0.055);
+    setInstance(mesh, i, {
+      x: base.x + base.forward.x * along,
+      y: base.y,
+      z: base.z + base.forward.z * along,
+    }, 1, item.segment + item.crowdIndex);
+    mesh.setColorAt(i, new THREE.Color([0xe85d3f, 0x3b82c4, 0xf2c14e, 0x55a868, 0xef6fae][item.crowdIndex % 5]));
+  }, { name: "spectator-crowd" });
+
+  // Open rock tunnel: high arches and side walls, with slots so the
+  // follow camera and road remain readable (no new lighting in #21).
+  const tunnelMaterial = std(0x6f6258, 0.98, { flatShading: true });
+  chunkedInstanced(group, byKind("tunnel-arch"), new THREE.TorusGeometry(27, 2.35, 8, 24, Math.PI), tunnelMaterial, (mesh, i, item) => {
+    const p = pointFor(item, 0.4);
+    setInstanceTransform(mesh, i, p, { x: 1, y: 0.82, z: 1 }, -p.heading);
+  }, { castShadow: true, name: "tunnel-arch" });
+  const tunnelWalls = [];
+  for (let segment = 892; segment <= 1004; segment += 4) {
+    for (const offset of [-1.48, 1.48]) tunnelWalls.push({ segment, offset, scale: 1, variant: segment % 3, zone: "tunnel-festival" });
+  }
+  chunkedInstanced(group, tunnelWalls, buildingGeometry, tunnelMaterial, (mesh, i, item) => {
+    const p = pointFor(item, 6.2);
+    setInstanceTransform(mesh, i, p, { x: 2.6, y: 13.5, z: 8.4 }, -p.heading);
+    mesh.setColorAt(i, new THREE.Color([0x77675a, 0x66584e, 0x86766a][item.variant]));
+  }, { castShadow: true, name: "tunnel-wall" });
+
+  return { group, sceneryPlan };
+}
+
+function buildGuardrails(world, race) {
+  const group = new THREE.Group();
+  const posts = [];
+  const rails = [];
+  for (let segment = 4; segment < race.SEGMENTS.length - 4; segment += 4) {
+    for (const offset of [-1.24, 1.24]) {
+      if (offset > 0 && race.SEGMENTS[segment].shortcut) continue;
+      if (segment >= 892 && segment <= 1004) continue; // tunnel walls instead
+      const item = { segment, offset, scale: 1, variant: Math.floor(segment / 4) % 2, zone: "" };
+      posts.push(item);
+      rails.push(item);
+    }
+  }
+  const pointFor = (item, lift) => world.pointAt(item.segment * race.SEGMENT_LENGTH, item.offset, lift);
+  chunkedInstanced(group, posts, new THREE.BoxGeometry(0.42, 1.55, 0.42),
+    new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.55 }), (mesh, i, item) => {
+      const p = pointFor(item, 0.78);
+      setInstanceTransform(mesh, i, p, { x: 1, y: 1, z: 1 }, -p.heading);
+    }, { name: "guardrail-post" });
+  chunkedInstanced(group, rails, new THREE.BoxGeometry(0.22, 0.52, 8.35),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.48 }), (mesh, i, item) => {
+      const before = world.pointAt(item.segment * race.SEGMENT_LENGTH, item.offset, 1.22);
+      const after = world.pointAt((item.segment + 4) * race.SEGMENT_LENGTH, item.offset, 1.22);
+      const p = world.pointAt((item.segment + 2) * race.SEGMENT_LENGTH, item.offset, 1.22);
+      const horizontal = Math.hypot(after.x - before.x, after.z - before.z);
+      const pitch = Math.atan2(after.y - before.y, horizontal);
+      setInstanceTransform(mesh, i, p, { x: 1, y: 1, z: 1 }, -p.heading, 0, pitch);
+      mesh.setColorAt(i, new THREE.Color(item.variant ? 0xc93b32 : 0xf2ead8));
+    }, { name: "guardrail-rail" });
+  return group;
+}
+
+function buildDangerSigns(world, race, track3d) {
+  const group = new THREE.Group();
+  const markers = track3d.createSceneryMarkers(race);
+  const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x46515c, roughness: 0.62 });
+  const textures = {
+    "-1": textTexture("‹‹‹", "#c93b32"),
+    "1": textTexture("›››", "#c93b32"),
+  };
+  for (const sign of markers.dangerSigns) {
+    const point = world.pointAt(sign.segment * race.SEGMENT_LENGTH, sign.offset);
+    const holder = new THREE.Group();
+    holder.position.set(point.x, point.y, point.z);
+    holder.rotation.y = -point.heading;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 5.6, 7), poleMaterial);
+    pole.position.y = 2.8;
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(6.4, 2.25, 0.3),
+      new THREE.MeshStandardMaterial({ map: textures[String(sign.direction)], roughness: 0.58 }),
+    );
+    board.position.y = 6.15;
+    board.castShadow = true;
+    board.name = "danger-sign";
+    holder.add(pole, board);
+    group.add(holder);
+  }
+  return group;
+}
+
+function buildScenery(world, race, track3d) {
   const group = new THREE.Group();
   const sprites = [];
   race.SEGMENTS.forEach((segment) => {
-    segment.sprites.forEach((sprite) => sprites.push({ segment, sprite }));
+    const zone = track3d.zoneAt(segment.index).id;
+    segment.sprites.forEach((sprite) => {
+      if (sprite.kind === "sign") sprites.push({ segment, sprite });
+      else if ((zone === "mountain" || zone === "tunnel-festival")
+        && ["bush", "mushroom", "flower", "pot"].includes(sprite.kind)) {
+        sprites.push({ segment, sprite });
+      }
+    });
   });
   const byKind = (kind) => sprites.filter(({ sprite }) => sprite.kind === kind);
   // Chunked instancing lets frustum culling skip most of the track.
@@ -308,6 +647,10 @@ function buildScenery(world, race) {
       });
     });
     trunk.castShadow = canopy.castShadow = true;
+    for (const mesh of [trunk, canopy]) {
+      mesh.userData.segmentRange = [trees[0].segment.index, trees[trees.length - 1].segment.index];
+      if (mesh.computeBoundingSphere) mesh.computeBoundingSphere();
+    }
     group.add(trunk, canopy);
   }
 
@@ -330,6 +673,8 @@ function buildScenery(world, race) {
         setInstance(mesh, i, { ...point, y: point.y + lift * sprite.scale }, sprite.scale, segment.index * 0.37);
       });
       mesh.castShadow = kind === "rock" || kind === "bush";
+      mesh.userData.segmentRange = [items[0].segment.index, items[items.length - 1].segment.index];
+      if (mesh.computeBoundingSphere) mesh.computeBoundingSphere();
       group.add(mesh);
     }
   }
@@ -368,17 +713,17 @@ function buildBackdrop(world) {
   const centerZ = (Math.min(...zs) + Math.max(...zs)) / 2;
   const hills = new THREE.InstancedMesh(
     new THREE.ConeGeometry(1, 1, 7),
-    new THREE.MeshStandardMaterial({ color: 0x4d8264, roughness: 1, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0x7fa38d, roughness: 1, flatShading: true }),
     18,
   );
   for (let i = 0; i < 18; i++) {
     const angle = i / 18 * Math.PI * 2;
-    const radius = 1080 + (i % 4) * 140;
+    const radius = 1320 + (i % 4) * 150;
     setInstance(hills, i, {
       x: centerX + Math.cos(angle) * radius,
       y: 18,
       z: centerZ + Math.sin(angle) * radius,
-    }, 300 + (i % 3) * 90, angle, 210 + (i % 5) * 36);
+    }, 330 + (i % 3) * 80, angle, 150 + (i % 5) * 26);
   }
   group.add(hills);
   const puffs = new THREE.InstancedMesh(
@@ -406,26 +751,72 @@ function buildBackdrop(world) {
   return group;
 }
 
-function buildTrackMeshes(world, race) {
+function buildTrackMeshes(world, race, track3d) {
   const group = new THREE.Group();
 
-  const terrainMaterial = new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 });
   const roadMaterial = new THREE.MeshStandardMaterial({ map: roadTexture(), roughness: 0.82 });
   const chunkRows = 64;
-  for (let start = 0; start < race.SEGMENTS.length; start += chunkRows) {
-    const end = Math.min(race.SEGMENTS.length, start + chunkRows);
-    const terrain = new THREE.Mesh(
-      ribbonGeometry(world, race, [-5.2, -2.4, -1.3, 1.3, 2.4, 5.2], [-2.4, -0.45, -0.08, -0.08, -0.45, -2.4], 0.16, start, end),
-      terrainMaterial,
-    );
-    terrain.receiveShadow = true;
-    const road = new THREE.Mesh(
-      ribbonGeometry(world, race, [-1.14, -1, 1, 1.14], [0.015, 0.03, 0.03, 0.015], 0.5, start, end),
-      roadMaterial,
-    );
-    road.receiveShadow = true;
-    group.add(terrain, road);
+  for (const zone of track3d.SCENERY_ZONES) {
+    const terrainMaterial = new THREE.MeshStandardMaterial({ map: groundTexture(zone), roughness: 1 });
+    const shoulderMaterial = new THREE.MeshStandardMaterial({ color: zone.shoulder, roughness: 0.96 });
+    const offsets = zone.id === "coast" ? [-2.35, -1.3, 1.3, 2.35]
+      : zone.id === "city" ? [-4.6, -1.3, 1.3, 4.6]
+        : [-5.2, -2.4, -1.3, 1.3, 2.4, 5.2];
+    const lifts = offsets.length === 4 ? [-0.85, -0.08, -0.08, -0.85]
+      : [-2.4, -0.45, -0.08, -0.08, -0.45, -2.4];
+    for (let start = zone.start; start < zone.end; start += chunkRows) {
+      const end = Math.min(zone.end, start + chunkRows);
+      const terrain = new THREE.Mesh(
+        ribbonGeometry(world, race, offsets, lifts, 0.16, start, end),
+        terrainMaterial,
+      );
+      terrain.receiveShadow = true;
+      terrain.name = `terrain-${zone.id}`;
+      terrain.userData.segmentRange = [start, end];
+      const shoulder = new THREE.Mesh(
+        ribbonGeometry(world, race, [-1.3, -1.14, 1.14, 1.3], [-0.015, 0.012, 0.012, -0.015], 0.5, start, end),
+        shoulderMaterial,
+      );
+      shoulder.receiveShadow = true;
+      shoulder.userData.segmentRange = [start, end];
+      const road = new THREE.Mesh(
+        ribbonGeometry(world, race, [-1.14, -1, 1, 1.14], [0.015, 0.03, 0.03, 0.015], 0.5, start, end),
+        roadMaterial,
+      );
+      road.receiveShadow = true;
+      road.userData.segmentRange = [start, end];
+      group.add(terrain, shoulder, road);
+    }
   }
+
+  // Coast water sits below the bridge deck on both sides.  It is scenery
+  // only: the shortcut bridge and road physics remain exactly as in #20.
+  const coast = track3d.SCENERY_ZONES.find((zone) => zone.id === "coast");
+  const waterMaterial = new THREE.MeshStandardMaterial({
+    color: 0x2e8fb8, roughness: 0.32, metalness: 0.05, transparent: true, opacity: 0.88,
+  });
+  for (const offsets of [[-7.5, -2.3], [2.3, 7.5]]) {
+    for (let start = coast.start; start < coast.end; start += chunkRows) {
+      const end = Math.min(coast.end, start + chunkRows);
+      const water = new THREE.Mesh(
+        ribbonGeometry(world, race, offsets, [-2.65, -2.65], 0.08, start, end),
+        waterMaterial,
+      );
+      water.name = "coast-water";
+      water.userData.segmentRange = [start, end];
+      group.add(water);
+    }
+  }
+  // Bridge piers under the coast road reinforce the elevated crossing.
+  const piers = [];
+  for (let segment = coast.start + 8; segment < coast.end; segment += 16) {
+    for (const offset of [-1.18, 1.18]) piers.push({ segment, offset, scale: 1, variant: 0, zone: "coast" });
+  }
+  chunkedInstanced(group, piers, new THREE.CylinderGeometry(1.05, 1.35, 7.5, 9),
+    new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.82 }), (mesh, i, item) => {
+      const point = world.pointAt(item.segment * race.SEGMENT_LENGTH, item.offset, -3.4);
+      setInstance(mesh, i, point, 1, item.segment);
+    }, { name: "bridge-pier" });
 
   const boostMaterial = new THREE.MeshBasicMaterial({
     map: boostTexture(), transparent: true, opacity: 0.92, depthWrite: false,
@@ -486,9 +877,13 @@ function buildTrackMeshes(world, race) {
   }
   group.add(buildGantry(world, race, 20, "极速蜗牛", "#176b45"));
   group.add(buildGantry(world, race, world.finish.segment, "终 点", "#17251c"));
-  group.add(buildScenery(world, race));
+  const environment = buildEnvironmentZones(world, race, track3d);
+  group.add(environment.group);
+  group.add(buildGuardrails(world, race));
+  group.add(buildDangerSigns(world, race, track3d));
+  group.add(buildScenery(world, race, track3d));
   group.add(buildBackdrop(world));
-  return { group, boostMaterial, boostPads };
+  return { group, boostMaterial, boostPads, sceneryPlan: environment.sceneryPlan };
 }
 
 function material(color, roughness = 0.62) {
@@ -665,7 +1060,7 @@ export function createRenderer({
   sun.shadow.camera.far = 260;
   scene.add(sun, sun.target);
 
-  const track = buildTrackMeshes(world, race);
+  const track = buildTrackMeshes(world, race, track3d);
   scene.add(track.group);
   const effects = createEffects(THREE, scene);
   const quality = createQualityController({
@@ -851,8 +1246,18 @@ export function createRenderer({
     lastFrameAt = now;
   }
 
+  function cullScenery(state) {
+    const playerSegment = Math.floor(state.position / race.SEGMENT_LENGTH);
+    track.group.traverse((object) => {
+      const range = object.userData && object.userData.segmentRange;
+      if (!range) return;
+      object.visible = range[1] >= playerSegment - 90 && range[0] <= playerSegment + 280;
+    });
+  }
+
   function render(state, clock = 0, dt = 0) {
     adaptQuality();
+    cullScenery(state);
     lastState = state;
     syncSnails(state, clock);
     updateCamera(state, dt);
@@ -890,8 +1295,21 @@ export function createRenderer({
           }
         }
       });
+      let instancedMeshes = 0;
+      let instancedInstances = 0;
+      scene.traverse((object) => {
+        if (object.isInstancedMesh) {
+          instancedMeshes++;
+          instancedInstances += object.count;
+        }
+      });
       return {
         drawCalls: renderer.info.render.calls,
+        sceneryPlacements: track.sceneryPlan.length,
+        sceneryKinds: [...new Set(track.sceneryPlan.map((item) => item.kind))],
+        currentZone: lastState ? track3d.zoneAt(Math.floor(lastState.position / race.SEGMENT_LENGTH)).id : null,
+        instancedMeshes,
+        instancedInstances,
         triangles: renderer.info.render.triangles,
         snails: snails.size,
         nanGeometries,
