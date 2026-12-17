@@ -51,6 +51,7 @@ const ASSETS = [
   ["/race.js", "TurboRace"],
   ["/track3d.js", "TurboTrack3D"],
   ["/renderer3d.js", "createRenderer"],
+  ["/effects3d.js", "createEffects"],
   ["/vendor/three.module.min.js", "WebGLRenderer"],
   ["/app.js", "TurboGame"],
   ["/multiplayer.js", "TurboMultiplayer"],
