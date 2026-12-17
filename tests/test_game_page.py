@@ -59,7 +59,8 @@ class GamePageTests(unittest.TestCase):
             self.assertNotIn(unconfirmed, text)
 
     def test_scope_and_original_art(self):
-        self.assertEqual(["race.js", "track3d.js", "app.js", "multiplayer.js"],
+        # #30 adds danger-audio.js (synthesised tension sound, no assets).
+        self.assertEqual(["race.js", "danger-audio.js", "track3d.js", "app.js", "multiplayer.js"],
                          [x.get("src") for x in self.tags("script")])
         self.assertEqual([], self.tags("img"))
         self.assertNotRegex(self.html + self.css, r"https?://|url\s*\(")
