@@ -31,9 +31,15 @@
   const DANGER_TUNING = {
     intensity: 1,          // master strength, 0 = off
     fallWeight: 1,
-    rivalWeight: 0.85,
-    edgeWarnDistance: 0.5, // lateral distance to the drop where warning starts
-    rivalWarnGap: 2600,    // track units behind where a chaser starts to count
+    // #32 playtest tuning: simulated playtests (docs/turbo-playtest-
+    // tuning.md) showed a close chaser and a near edge barely
+    // registered for ordinary/skilled lines, so rival danger counts
+    // in full, a chaser starts to count further back, and the edge
+    // warning starts a little earlier.  Caps below are unchanged,
+    // and #31 weak/off still scales or silences all of it.
+    rivalWeight: 1,
+    edgeWarnDistance: 0.55, // lateral distance to the drop where warning starts
+    rivalWarnGap: 3400,    // track units behind where a chaser starts to count
     rivalFullGap: 300,     // gap at which rival proximity is full
     attackRate: 9,         // smoothing per second when danger rises
     releaseRate: 2.6,      // ...and when it clears (always decays to 0)
