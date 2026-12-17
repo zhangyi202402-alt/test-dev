@@ -102,7 +102,11 @@ let s = running(); let grass = 0;
 for (let i=0;i<120*180 && s.phase==='running';i++) {
   s = race.stepRace(s, {}, 1/120); if (s.surface === 'grass') grass++;
 }
-assert.ok(grass/120 > 12, 'bends throw an unattended snail into the grass');
+// Since #27 the front rollercoaster also drops an unattended snail
+// off its narrow cliff stretches, so grass time is shorter but the
+// falls cost more; either way doing nothing is punished.
+assert.ok(grass/120 > 5, 'bends throw an unattended snail into the grass');
+assert.ok(s.falls >= 1, 'and the narrow cliff stretches drop it');
 assert.equal(s.finishPosition, 6, 'doing nothing comes last');
 """)
 

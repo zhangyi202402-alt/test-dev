@@ -167,6 +167,8 @@
     const side = (segment, salt = 0) => ((segment + salt) % 2 === 0 ? -1 : 1);
 
     for (let segment = 0; segment < race.SEGMENTS.length; segment++) {
+      // #27: nothing stands on the cliff face beside a narrow stretch.
+      if (race.SEGMENTS[segment].narrowAmount > 0.5) continue;
       const zone = zoneAt(segment).id;
       const jitter = rand();
       if (zone === "mountain") {
@@ -226,8 +228,16 @@
       });
       lastDanger = segment.index;
     });
+    // #27 narrow cliff stretches get their own warning boards before
+    // the taper, on the outside of the bend.
+    const narrowSigns = (race.NARROW_ZONES || []).map((zone) => ({
+      segment: zone.startSeg - 14,
+      offset: race.SEGMENTS[zone.startSeg].curve > 0 ? -1.55 : 1.55,
+      label: "窄路悬崖",
+    }));
     return {
       dangerSigns,
+      narrowSigns,
       boostPads: race.TRACK.boostPads.map((pad) => pad.at),
       shortcutEntry: race.TRACK.marks.shortcutEntry,
       finish: race.TRACK.finishIndex,

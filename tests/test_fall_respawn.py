@@ -48,10 +48,12 @@ const drive = (s, seconds, input={{}}) => {{
 
     def test_safe_points_before_danger_and_signed(self):
         self.run_js("""
-assert.deepEqual(race.DANGER_ZONES.map(z => z.id), ['bridge', 'cliff-1', 'cliff-2']);
+assert.deepEqual(race.DANGER_ZONES.map(z => z.id),
+  ['narrow-1', 'narrow-2', 'bridge', 'cliff-1', 'narrow-3', 'cliff-2']);
 for (const zone of race.DANGER_ZONES) {
-  const before = race.SAFE_POINTS.filter(s => s.zoneId === zone.id
-    && s.segment < zone.startSeg);
+  // narrow-3 (#27) reuses the cliff-1 entry safe point just before it.
+  const before = race.SAFE_POINTS.filter(s => s.segment < zone.startSeg
+    && (s.zoneId === zone.id || zone.startSeg - s.segment <= 20));
   assert.ok(before.length, zone.id + ' has a safe point before it');
 }
 // Plank safe points keep a bridge fall to a short rewind.
@@ -59,7 +61,8 @@ const plank = race.SAFE_POINTS.filter(s => s.x > 1.2);
 assert.ok(plank.length >= 3);
 const signs = race.SEGMENTS.flatMap(s => s.sprites.map(sp => sp.text || ''));
 assert.ok(signs.includes('安全点') && signs.includes('悬崖弯道')
-  && signs.includes('桥边会掉落'), 'safe points and drops are signed');
+  && signs.includes('桥边会掉落') && signs.includes('窄路悬崖'),
+  'safe points and drops are signed');
 """)
 
     def test_bridge_fall_returns_to_last_safe_point_clock_running(self):
@@ -125,8 +128,11 @@ assert.ok(s.position > 104000, 'and the snail keeps making progress');
 // Ordinary grass, the inside of a cliff bend and the inner edge of
 // the bridge are slow, not drops.
 assert.equal(drive(running({position:20000, playerX:2.2, speed:8000}), 1).falls, 0);
-assert.equal(race.dangerZoneAt(130000, -2.2), null, 'cliff inside is grass');
-assert.ok(race.dangerZoneAt(130000, 2.2), 'cliff outside is a drop');
+// cliff-2 (unchanged back): inside is grass, outside is a drop.
+// (130000 is narrow-3 since #27, where both edges drop -- see
+// test_rollercoaster_track.py.)
+assert.equal(race.dangerZoneAt(184000, 2.2), null, 'cliff inside is grass');
+assert.ok(race.dangerZoneAt(184000, -2.2), 'cliff outside is a drop');
 assert.equal(race.dangerZoneAt(100000, 1.1), null, 'bridge inner edge is the road');
 assert.ok(race.dangerZoneAt(100000, 2.6), 'bridge outer edge is a drop');
 // A road driver never earns a plank safe point.

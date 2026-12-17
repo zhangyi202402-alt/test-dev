@@ -13,7 +13,15 @@
    * behind the snail, and the physics below reads exactly the same segments:
    * bends push the snail outwards, grass is slow, boost pads have to be
    * driven over, and the shortcut is a narrow plank bridge that has to be
-   * steered onto and across.  The one deliberate exception is falling
+   * steered onto and across.  Issue #27 makes the front of the track
+   * (the mountain, city and coast zones, segments 0-683 -- the first
+   * "levels") a rollercoaster: repeated steep climbs and dives whose
+   * grade really changes speed, plus narrow cliff stretches where the
+   * road itself shrinks.  The desert and tunnel/finish zones from
+   * segment 684 on keep their exact curve and height profile, and the
+   * total length, finish and boost/shortcut positions never move, so
+   * the room server's progress validation is untouched.  The one
+   * deliberate exception is falling
    * (Issue #26): leaving the plank bridge, or running far off the road
    * on a cliff bend, puts the snail back at the last safe point it
    * actually passed (the start if none), with the clock still running.
@@ -54,6 +62,8 @@
         sprites: [],
         boost: null,
         shortcut: null,
+        roadHalfWidth: 1,   // #27 narrow cliff stretches shrink this
+        narrowAmount: 0,    // 0 = full width, 1 = narrowest (renderer)
         finish: false,
         start: false,
       });
@@ -73,20 +83,31 @@
     const straight = (n, hill) => addRoad(n, n, n, 0, hill || 0);
     const mark = (name) => { marks[name] = segments.length; };
 
+    /*
+     * #27 rollercoaster front (segments 0-683).  Only the hill heights
+     * change: segment counts and curves are exactly as before, and the
+     * climbs and dives sum to the same +4000 the old profile reached
+     * at segment 684, so every later segment keeps its old height.
+     * Four peaks with steep dives between them replace the old gentle
+     * undulation; the hairpin the plank bridge cuts is untouched.
+     * The last hill is fractional on purpose: easing never quite
+     * reaches a section's end height, and 13.923409434 lands segment
+     * 684 at exactly its old height, so the back is unchanged.
+     */
     straight(18);                                   // start straight
     mark("firstBoost");
-    addRoad(28, 34, 28, 2.4, 12);                   // gentle right, climbing
-    straight(10, 4);
-    addRoad(26, 38, 26, -3.4, -8);                  // left sweeper downhill
-    addRoad(22, 26, 22, 3.2, 6);                    // S-bend right
+    addRoad(28, 34, 28, 2.4, 24);                   // steep climb, right
+    straight(10, -12);                              // first dive
+    addRoad(26, 38, 26, -3.4, 12);                  // left sweeper climbing
+    addRoad(22, 26, 22, 3.2, -22);                  // S-bend right, plunging
     mark("secondBoost");
-    addRoad(22, 30, 22, -2.6, -14);                 // S-bend left, dropping
-    straight(12);
+    addRoad(22, 30, 22, -2.6, 20);                  // S-bend left, climbing hard
+    straight(12, -14);                              // dive to the bridge
     mark("shortcutEntry");
     addRoad(30, 62, 30, 4.6, 10);                   // long right hairpin: bridge cuts it
     mark("shortcutExit");
-    straight(10, -6);
-    addRoad(26, 36, 26, -4.2, 16);                  // hard left over a crest
+    straight(10, -12);                              // dive off the hairpin
+    addRoad(26, 36, 26, -4.2, 13.923409434);                  // hard left climbing to segment 684
     mark("thirdBoost");
     addRoad(24, 28, 24, 2.8, -18);                  // downhill right
     addRoad(24, 34, 24, -3.6, 4);                   // left
@@ -139,6 +160,33 @@
     }
 
     /*
+     * Narrow cliff stretches (#27), one per front zone.  The road
+     * tapers from full width to 0.60 over ten segments, runs narrow
+     * through a bend that pushes the snail outwards, then widens
+     * again.  Physics, the road mesh, the cliff terrain and the
+     * missing guardrails all read roadHalfWidth/narrowAmount, so what
+     * the driver sees is exactly where the edge is.  Beyond a short
+     * shoulder (halfWidth + 0.20) either side is a drop (#26 respawn).
+     */
+    const narrowZones = [
+      { id: "narrow-1", kind: "narrow", label: "窄路悬崖", startSeg: 205, endSeg: 238, halfWidth: 0.60 },
+      { id: "narrow-2", kind: "narrow", label: "窄路悬崖", startSeg: 285, endSeg: 320, halfWidth: 0.60 },
+      { id: "narrow-3", kind: "narrow", label: "窄路悬崖", startSeg: 630, endSeg: 660, halfWidth: 0.60 },
+    ];
+    for (const zone of narrowZones) {
+      zone.fallEndSeg = zone.endSeg;
+      for (let n = zone.startSeg - 10; n <= zone.endSeg + 10; n++) {
+        const seg = segments[n];
+        if (!seg) continue;
+        const taper = n < zone.startSeg ? (n - (zone.startSeg - 10)) / 10
+          : n > zone.endSeg ? 1 - (n - zone.endSeg) / 10 : 1;
+        seg.narrowAmount = Math.max(seg.narrowAmount, easeInOut(0, 1, clamp(taper, 0, 1)));
+        seg.roadHalfWidth = lerp(1, zone.halfWidth, seg.narrowAmount);
+      }
+      zone.endSeg += 18; // guard protection until the road is wide again
+    }
+
+    /*
      * Falling and safe points (#26).  Danger is deliberately narrow so
      * ordinary grass stays recoverable: the core of the plank bridge
      * (off its outer edge is a drop; sliding off the inner edge just
@@ -152,7 +200,7 @@
      */
     const coreSegs = segments.filter((seg) => seg.shortcut && seg.shortcut.core);
     const bridgeZone = {
-      id: "bridge", label: "木板桥",
+      id: "bridge", kind: "bridge", label: "木板桥",
       startSeg: coreSegs[0].index, fallEndSeg: coreSegs[coreSegs.length - 1].index,
       endSeg: s1, // guard protection lasts until the ramp rejoins the road
     };
@@ -168,10 +216,12 @@
     if (run) dangerZones.push(run);
     dangerZones.slice(1).forEach((zone, i) => {
       zone.id = `cliff-${i + 1}`;
+      zone.kind = "cliff";
       zone.label = "悬崖弯道";
       zone.fallEndSeg = zone.endSeg;
       zone.endSeg += 18; // protection until the bend has eased off
     });
+    dangerZones.push(...narrowZones);
     dangerZones.sort((a, b) => a.startSeg - b.startSeg);
 
     const safePoints = [{ id: "start", label: "起点", segment: 8, position: 1600, x: 0, zoneId: null }];
@@ -181,12 +231,20 @@
     addSafe("bridge-entry", "木板桥前安全点", marks.shortcutEntry - 10, 0.35, "bridge");
     for (let seg = bridgeZone.startSeg + 19; seg <= bridgeZone.fallEndSeg - 25; seg += 25)
       addSafe(`bridge-${seg}`, "木板桥安全点", seg, segments[seg].shortcut.center, "bridge");
-    dangerZones.filter((z) => z.id !== "bridge").forEach((zone) =>
+    dangerZones.filter((z) => z.kind === "cliff").forEach((zone) =>
       addSafe(`${zone.id}-entry`, "悬崖弯道前安全点", zone.startSeg - 10, 0, zone.id));
+    // A narrow stretch gets its own safe point before the taper,
+    // unless one already sits just before it (narrow-3 reuses the
+    // cliff-1 entry safe point a few segments earlier).
+    narrowZones.forEach((zone) => {
+      const at = zone.startSeg - 10;
+      if (!safePoints.some((safe) => safe.segment <= at && at - safe.segment <= 15))
+        addSafe(`${zone.id}-entry`, "窄路悬崖前安全点", at, 0, zone.id);
+    });
     safePoints.sort((a, b) => a.position - b.position);
 
     decorate(segments, marks, finishIndex, safePoints, dangerZones);
-    return { segments, marks, finishIndex, boostPads, safePoints, dangerZones };
+    return { segments, marks, finishIndex, boostPads, safePoints, dangerZones, narrowZones };
   }
 
   /* Deterministic garden scenery, so tests and screenshots are stable. */
@@ -198,6 +256,8 @@
     };
     const kinds = ["tree", "tree", "flower", "mushroom", "bush", "rock", "flower", "pot"];
     segments.forEach((seg, n) => {
+      // Nothing stands on the cliff face beside a narrow stretch.
+      if (seg.narrowAmount > 0.5) return;
       if (n % 4 === 0) {
         const side = rand() > 0.5 ? 1 : -1;
         seg.sprites.push({
@@ -235,8 +295,15 @@
     }
     for (const zone of dangerZones) {
       if (zone.id === "bridge") sign(zone.startSeg - 16, 1.62, "桥边会掉落");
+      else if (zone.kind === "narrow")
+        sign(zone.startSeg - 16, segments[zone.startSeg].curve > 0 ? -1.62 : 1.62, "窄路悬崖");
       else sign(zone.startSeg - 16, segments[zone.startSeg].curve > 0 ? -1.62 : 1.62, "悬崖弯道");
     }
+    // Rollercoaster warnings where the road is about to drop away.
+    sign(30, -1.62, "过山车路段");
+    sign(138, 1.62, "陡坡俯冲");
+    sign(402, 1.62, "陡坡俯冲");
+    sign(570, -1.62, "陡坡俯冲");
     if (segments[finishIndex]) segments[finishIndex].sprites.push({ kind: "gantry", offset: 0, scale: 1, tint: 0 });
     if (segments[20]) segments[20].sprites.push({ kind: "gantry", offset: 0, scale: 1, tint: 1 });
   }
@@ -247,9 +314,14 @@
   const START_Z = 1600;
   const SAFE_POINTS = TRACK.safePoints;
   const DANGER_ZONES = TRACK.dangerZones;
+  const NARROW_ZONES = TRACK.narrowZones;
+  const FRONT_END_SEGMENT = 684;    // #27: desert/tunnel from here, unchanged
+  const NARROW_SHOULDER = 0.20;     // slow lip beyond a narrow road, then a drop
+  const STEEP_GRADE_DY = 75;        // per-segment rise that starts to matter;
+                                    // the unchanged back never reaches it
   const CLIFF_EDGE_X = 1.55;        // beyond this on a cliff bend is a drop
-  const RESPAWN_SPEED = 2400;       // back at the safe point, rolling slowly
-  const GUARD_SPEED = 6200;         // guardrail protection caps speed too
+  const RESPAWN_SPEED = 1800;       // back at the safe point, rolling slowly
+  const GUARD_SPEED = 4800;         // guardrail protection caps speed too
   const RESPAWN_NOTICE_SECONDS = 2.4;
   const TRACK_LENGTH = SEGMENTS.length * SEGMENT_LENGTH;
 
@@ -262,7 +334,7 @@
     const seg = segmentAt(z);
     if (seg.shortcut && Math.abs(x - seg.shortcut.center) <= seg.shortcut.width)
       return seg.shortcut.core ? "shortcut" : "ramp";
-    return Math.abs(x) <= 1 ? "road" : "grass";
+    return Math.abs(x) <= seg.roadHalfWidth ? "road" : "grass";
   }
 
   function safePointById(id) {
@@ -279,6 +351,9 @@
         // Outer (right) edge only: the inner edge drops back to the road.
         if (seg.shortcut && x > seg.shortcut.center + seg.shortcut.width + 0.08)
           return zone;
+      } else if (zone.kind === "narrow") {
+        // Both edges are cliff: past the narrow shoulder is a drop.
+        if (Math.abs(x) > seg.roadHalfWidth + NARROW_SHOULDER) return zone;
       } else {
         // Outside of the bend only, where the danger sign stands.
         const outside = seg.curve > 0 ? x < -CLIFF_EDGE_X : x > CLIFF_EDGE_X;
@@ -286,6 +361,20 @@
       }
     }
     return null;
+  }
+
+  /*
+   * Rollercoaster grade (#27).  Only grades steeper than anything on
+   * the unchanged back of the track (|dy| > 75 per segment) change
+   * speed, so desert/tunnel physics is bit-for-bit what it was: a
+   * steep climb caps and slows the snail, a steep dive raises the
+   * cap and shoves it forwards.  Returns a top-speed delta.
+   */
+  function gradeTopDelta(seg) {
+    const dy = seg.y2 - seg.y1;
+    if (dy > STEEP_GRADE_DY) return -Math.min(2600, (dy - STEEP_GRADE_DY) * 42);
+    if (dy < -STEEP_GRADE_DY) return Math.min(1000, (-dy - STEEP_GRADE_DY) * 20);
+    return 0;
   }
 
   /* ------------------------------------------------------------------ */
@@ -345,7 +434,8 @@
     const seg = segmentAt(rival.position);
     // Rivals lift for bends, so a brave line through a corner gains real time.
     const bend = Math.abs(seg.curve);
-    let target = MAX_SPEED * rival.pace * (1 - Math.min(0.38, bend * 0.085));
+    let target = MAX_SPEED * rival.pace * (1 - Math.min(0.38, bend * 0.085))
+      + gradeTopDelta(seg) * rival.pace;   // rivals climb and dive too (#27)
     const gap = rival.position - playerZ;
     if (gap > 26000) target *= 0.94;          // mild catch-up, not a rubber band
     if (gap < -26000) target *= 1.05;
@@ -405,12 +495,14 @@
 
     /* Speed: automatic throttle, but grass, braking and bends all cost */
     let top = boostSeconds > 0 ? BOOST_SPEED : MAX_SPEED;
+    if (surface !== "grass") top += gradeTopDelta(seg);   // #27 climb/dive
     if (surface === "grass") top = OFFROAD_SPEED;
     if (wantDrift) top = Math.min(top, MAX_SPEED * 0.93);
     if (guardActive) top = Math.min(top, GUARD_SPEED);
     let speed = state.speed;
     if (braking) speed -= 9000 * dt;
-    else if (speed < top) speed = Math.min(top, speed + (boostSeconds > 0 ? 7200 : ACCELERATION) * dt);
+    else if (speed < top) speed = Math.min(top,
+      speed + ((boostSeconds > 0 ? 7200 : ACCELERATION) + gradeTopDelta(seg) * 1.6) * dt);
     else speed = Math.max(top, speed - (surface === "grass" ? 8200 : 3600) * dt);
     // Scrubbing speed when you fight a bend without drifting.
     if (!wantDrift && Math.abs(seg.curve) > 3 && speed > MAX_SPEED * 0.82 && surface === "road")
@@ -490,8 +582,9 @@
       next.respawnNoticeSeconds = RESPAWN_NOTICE_SECONDS;
       next.guardZoneId = fellIn.id;
       next.guardUntilZ = (fellIn.endSeg + 1) * SEGMENT_LENGTH;
-      next.guardMinX = onPlanks ? back.x - 0.42 : -1.15;
-      next.guardMaxX = onPlanks ? back.x + 0.42 : 1.15;
+      const guardHalf = fellIn.kind === "narrow" ? 0.48 : 1.15;
+      next.guardMinX = onPlanks ? back.x - 0.42 : -guardHalf;
+      next.guardMaxX = onPlanks ? back.x + 0.42 : guardHalf;
       next.lastFallZoneId = fellIn.id;
     }
     // Formal same-race placings are Issue #9, decided by the server.
@@ -502,7 +595,9 @@
   return {
     SEGMENT_LENGTH, ROAD_WIDTH, MAX_SPEED, BOOST_SPEED, OFFROAD_SPEED,
     COUNTDOWN_SECONDS, SEGMENTS, TRACK, FINISH_Z, TRACK_LENGTH, START_Z,
-    SAFE_POINTS, DANGER_ZONES, CLIFF_EDGE_X, RESPAWN_SPEED, GUARD_SPEED,
+    SAFE_POINTS, DANGER_ZONES, NARROW_ZONES, FRONT_END_SEGMENT,
+    NARROW_SHOULDER, STEEP_GRADE_DY, gradeTopDelta,
+    CLIFF_EDGE_X, RESPAWN_SPEED, GUARD_SPEED,
     segmentAt, surfaceAt, dangerZoneAt, safePointById,
     createRace, startRace, restartRace, stepRace,
     racePosition, clamp, lerp,
