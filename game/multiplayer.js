@@ -597,7 +597,11 @@
   const invited = new URLSearchParams(location.search).get("room");
   if (invited) {
     codeEl.value = invited.toUpperCase();
-    messageEl.textContent = "填个昵称，就能加入朋友的房间。";
+    // A friend arriving by share link should not have to guess between
+    // two equally loud buttons: joining is the way in, creating a
+    // different room stays possible but quiet (#11).
+    panel.classList.add("invited");
+    messageEl.textContent = "朋友已经建好房间：填个昵称，点「加入房间」就行。";
   }
 
   // Read-only inspection for local verification; the token is not exposed.

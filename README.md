@@ -14,3 +14,9 @@
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## 极速蜗牛发布验收
+
+完整一局的验收脚本、证据边界和电脑加真手机手动清单见
+[发布分享链接与完整验收](docs/turbo-racing-league-release-acceptance.md)。
+脚本地址由 `--base-url` 或 `TURBO_BASE_URL` 传入，真实地址不写进仓库。
