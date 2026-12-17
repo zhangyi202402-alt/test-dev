@@ -23,8 +23,11 @@ class RacePageTests(unittest.TestCase):
         self.assertNotIn("race-path", HTML + APP)
 
     def test_renderer_is_a_follow_camera(self):
-        for text in ("DRAW_DISTANCE", "CAMERA_HEIGHT", "project(", "drawSnail",
-                     "countdown", "requestAnimationFrame"):
+        renderer = (ROOT / "game" / "renderer3d.js").read_text(encoding="utf-8")
+        for text in ("PerspectiveCamera", "updateCamera", "createSnailModel",
+                     "syncSnails"):
+            self.assertIn(text, renderer)
+        for text in ("countdown", "requestAnimationFrame", 'import("./renderer3d.js")'):
             self.assertIn(text, APP)
 
     def test_scope_excludes_later_issues(self):
