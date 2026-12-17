@@ -116,7 +116,10 @@ const bend = race.TRACK.marks.shortcutEntry * 200 + 6000;
 const plain = drive(running({position:bend, speed:8000}), .5, {right:true});
 const drifted = drive(running({position:bend, speed:8000}), .5, {right:true, drift:true});
 assert.ok(drifted.playerX > plain.playerX + .2, 'drift rotates the snail further');
-let charged = drive(running({position:bend, speed:8000}), 1.0, {right:true, drift:true});
+// Charge the drift while steering back towards the planks, so the
+// snail stays on them (holding right now falls off the bridge, #26).
+let charged = drive(running({position:bend, playerX:1.82, speed:8000}), 1.0,
+  (st) => ({drift:true, left:st.playerX > 1.82, right:st.playerX <= 1.82}));
 charged = race.stepRace(charged, {}, 1/120);
 assert.ok(charged.boostSeconds > 0, 'drift release gives a burst');
 // Space with no steering is a brake.
@@ -148,7 +151,8 @@ assert.ok(onBridge.position > onRoad.position + 4000, 'the bridge really is shor
 const before = running({position:entry + 8000, playerX:1.82, speed:race.BOOST_SPEED});
 const after = race.stepRace(before, {}, 1/60);
 assert.ok(after.position - before.position < 400, 'continuous movement only');
-// Falling off the bridge means slow grass.
+// Off the planks is grass surface; falling off the outer edge and
+// respawning at a safe point is Issue #26 (test_fall_respawn.py).
 assert.equal(race.surfaceAt(entry + 10000, 2.7), 'grass');
 assert.equal(race.surfaceAt(entry + 10000, 1.82), 'shortcut');
 """)

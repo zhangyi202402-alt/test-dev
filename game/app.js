@@ -160,15 +160,29 @@
       state.boostSeconds > 0 ? "#3dff9a" : "#ffffff", "center", 900);
     text("km/h", W - pad - big * 0.82, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
 
+    // Falling (#26) outranks every other note: say what happened and
+    // that the race continues from the safe point under guardrails.
+    const segIndex = Math.floor(state.position / R.SEGMENT_LENGTH);
+    const danger = R.DANGER_ZONES.find((zone) =>
+      segIndex >= zone.startSeg && segIndex <= zone.fallEndSeg);
+    const nearEdge = Boolean(danger) && !state.guardZoneId
+      && (danger.id === "bridge" ? state.playerX > 2.05
+        : Math.abs(state.playerX) > 1.25);
     const note = state.phase !== "running" ? ""
+      : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
+      : nearEdge ? "危险边缘！再出去会掉落"
       : state.surface === "grass" ? "草地里好慢，快回赛道！"
       : state.surface === "shortcut" ? "木板桥近道！"
       : state.boostSeconds > 0 ? "加速！"
       : state.drifting && state.driftCharge >= 0.65 ? "松开漂移冲刺！" : "";
     if (note) {
-      text(note, W / 2, H * (state.multiplayer ? 0.25 : 0.17),
-        clamp(Math.min(W, H) * 0.045, 18, 34),
-        state.surface === "grass" ? "#ffd166" : "#3dff9a", "center", 900);
+      const alarming = state.respawnNoticeSeconds > 0 || nearEdge;
+      // Shrink long notes to fit narrow phones instead of clipping.
+      const noteSize = Math.min(
+        clamp(Math.min(W, H) * (alarming ? 0.05 : 0.045), 18, alarming ? 38 : 34),
+        (W - 28) / Math.max(1, note.length));
+      text(note, W / 2, H * (state.multiplayer ? 0.25 : 0.17), noteSize,
+        alarming || state.surface === "grass" ? "#ffd166" : "#3dff9a", "center", 900);
     }
 
     if (state.drifting || state.driftCharge > 0.1) {
@@ -218,7 +232,7 @@
           <span><b>空格</b> 漂移/刹车</span>
           <span>手机按屏幕左/右，另有漂移按钮</span>
         </div>
-        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。</p>`;
+        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。</p>`;
       startButton.hidden = false;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
@@ -248,7 +262,7 @@
   }
 
   /* ---------------- loop and input ---------------- */
-  let last = null, accumulator = 0;
+  let last = null, accumulator = 0, lastFalls = 0;
   function render(dt = 0) {
     if (renderer3d && !rendererFailed) renderer3d.render(state, clock, dt);
     drawHud();
@@ -263,6 +277,10 @@
     while (accumulator >= step) {
       state = R.stepRace(state, input(), step);
       accumulator -= step;
+    }
+    if ((state.falls || 0) !== lastFalls) {
+      lastFalls = state.falls || 0;
+      if (lastFalls) statusEl.textContent = "掉下去了，已回到安全点继续比赛";
     }
     render(dt);
     requestAnimationFrame(frame);
@@ -332,6 +350,9 @@
       steer: Number(params.get("steer") || 0), drifting: params.has("drift"),
       driftCharge: params.has("drift") ? 0.8 : 0,
       boostSeconds: params.has("boost") ? 1.5 : 0,
+      falls: params.has("notice") ? 1 : 0,
+      respawnNoticeSeconds: params.has("notice") ? 2 : 0,
+      guardZoneId: params.has("notice") ? "bridge" : null,
       countdown: Number(params.get("countdown") || 2.4) };
     state.surface = R.surfaceAt(state.position, state.playerX);
     state.rivals = state.rivals.map((rival, i) => ({ ...rival,

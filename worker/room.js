@@ -37,6 +37,14 @@
  * refuse anything the physics cannot produce: wrong phase, other people's
  * snails, off-track coordinates, backwards or teleporting positions,
  * impossible speeds and updates faster than the agreed rate.
+ *
+ * Falling (Issue #26) is the one legitimate backwards move: the client
+ * reports `respawn: true` with its fall count incremented by exactly
+ * one, landing on a known safe point at respawn speed.  Anything else
+ * backwards is still refused, and a respawn can only ever lose
+ * progress, never gain it, so accepting it cannot be used to skip
+ * ahead -- while refusing it would freeze the snail's server progress
+ * at the pre-fall position until it caught up with itself.
  */
 
 export const COUNTDOWN_MS = 3000;
@@ -55,6 +63,20 @@ export const MAX_X = 3.1;
 export const MAX_SPEED = 11400;               // boost speed
 /* Fastest legitimate gain: boost speed on the plank bridge (x1.42). */
 export const MAX_ADVANCE_PER_SECOND = MAX_SPEED * 1.42;
+/* Safe points mirror game/race.js SAFE_POINTS; tests assert they match.
+ * A respawn report may arrive up to one progress interval after the
+ * fall, so it can sit a little past the safe point, still slow. */
+export const RESPAWN_POINTS = [
+  { position: 1600, x: 0 },
+  { position: 86800, x: 0.35 },
+  { position: 94000, x: 1.82 },
+  { position: 99000, x: 1.82 },
+  { position: 104000, x: 1.82 },
+  { position: 122400, x: 0 },
+  { position: 177400, x: 0 },
+];
+export const RESPAWN_MAX_SPEED = 4200;
+export const RESPAWN_POSITION_SLACK = 2500;
 const ADVANCE_TOLERANCE = 1500;               // clock/jitter slack, world units
 
 /* No 0/O/1/I/L, so a code can be read aloud or typed from a screenshot. */
@@ -293,6 +315,7 @@ export function joinRoom(room, { nickname, playerId, resumeToken }, now) {
     leftAt: null,
     finishedAt: null,
     lastProgressAt: null,
+    falls: 0,                  // accepted respawns this race (#26)
     resumeToken,               // server-side only; never in a snapshot
     ...gridFor(room, room.players.length),
   };
@@ -313,6 +336,7 @@ export function startRace(room, playerId, now, raceId = null) {
     player.finishedAt = null;
     player.leftAt = null;
     player.lastProgressAt = null;
+    player.falls = 0;
   });
   room.phase = "countdown";
   room.startsAt = now + COUNTDOWN_MS;
@@ -346,8 +370,26 @@ export function recordProgress(room, playerId, update, now) {
   if (x < MIN_X || x > MAX_X || speed < 0 || speed > MAX_SPEED
       || position < START_Z || position > MAX_Z)
     return fail("out_of_range", "位置超出了赛道范围。");
-  if (position < player.position - 1)
-    return fail("backwards", "比赛进度不能倒退。");
+  if (position < player.position - 1) {
+    // The one legitimate backwards move: a fall respawn (#26) onto a
+    // known safe point, fall count up by exactly one, still slow.
+    const safe = RESPAWN_POINTS.find((point) =>
+      position >= point.position - 1
+      && position <= point.position + RESPAWN_POSITION_SLACK
+      && Math.abs(x - point.x) <= 0.5);
+    const legitimate = update.respawn === true
+      && update.falls === (player.falls || 0) + 1
+      && speed <= RESPAWN_MAX_SPEED
+      && safe && player.position > safe.position;
+    if (!legitimate)
+      return fail("backwards", "比赛进度不能倒退。");
+    player.position = position;
+    player.x = x;
+    player.speed = speed;
+    player.falls = update.falls;
+    player.lastProgressAt = now;
+    return { ok: true, player, finishedNow: false, settled: false, respawned: true };
+  }
   const since = player.lastProgressAt === null ? room.startsAt : player.lastProgressAt;
   const allowed = MAX_ADVANCE_PER_SECOND * Math.max(0, now - since) / 1000
     + ADVANCE_TOLERANCE;
@@ -429,6 +471,7 @@ export function resetToLobby(room, playerId, now) {
     player.finishedAt = null;
     player.leftAt = null;
     player.lastProgressAt = null;
+    player.falls = 0;
   });
   room.phase = "lobby";
   room.startsAt = null;
