@@ -25,6 +25,12 @@
    * (Issue #26): leaving the plank bridge, or running far off the road
    * on a cliff bend, puts the snail back at the last safe point it
    * actually passed (the start if none), with the clock still running.
+   * Issue #28 makes the five local rivals actually chase: their pace
+   * and a bounded, smooth rubber band (see RIVAL_TUNING) keep the
+   * pack in sight on the rollercoaster front and all the way home,
+   * so a mistake really costs places and a good line, boost or the
+   * bridge really wins them back.  Remote snails in a room are
+   * never touched by this.
    */
 
   const SEGMENT_LENGTH = 200;
@@ -382,12 +388,88 @@
   /* ------------------------------------------------------------------ */
 
   const RIVAL_DEFS = [
-    { name: "小蓝", color: "#3b82c4", shell: "#1d4e79", grid: 3100, lane: -0.5, pace: 0.85 },
-    { name: "阿紫", color: "#9b5de5", shell: "#5b2a86", grid: 3100, lane: 0.5, pace: 0.88 },
-    { name: "橙子", color: "#f08c2e", shell: "#a3540d", grid: 4500, lane: -0.5, pace: 0.91 },
-    { name: "青青", color: "#2fa36b", shell: "#175c3a", grid: 4500, lane: 0.5, pace: 0.94},
-    { name: "粉粉", color: "#ef6fae", shell: "#9c3565", grid: 5900, lane: 0, pace: 0.97 },
+    { name: "小蓝", color: "#3b82c4", shell: "#1d4e79", grid: 3100, lane: -0.5, pace: 0.91 },
+    { name: "阿紫", color: "#9b5de5", shell: "#5b2a86", grid: 3100, lane: 0.5, pace: 0.935 },
+    { name: "橙子", color: "#f08c2e", shell: "#a3540d", grid: 4500, lane: -0.5, pace: 0.96 },
+    { name: "青青", color: "#2fa36b", shell: "#175c3a", grid: 4500, lane: 0.5, pace: 0.985 },
+    { name: "粉粉", color: "#ef6fae", shell: "#9c3565", grid: 5900, lane: 0, pace: 1.01 },
   ];
+
+  /*
+   * Rival tuning (#28), in one place so playtest calibration (#32)
+   * changes numbers here -- or passes rivalTuning to createRace --
+   * instead of hunting through the physics.  paceScale multiplies
+   * every rival's pace.  The rubber band is bounded and smooth: a
+   * rival further than catchUpStart behind the player gains speed
+   * up to catchUpMax at catchUpFull behind (and never more, however
+   * far back it is); a rival that far ahead eases off by up to
+   * easeOffMax instead of vanishing, but still races.  Inside the
+   * start gaps there is no help at all, so overtaking is earned by
+   * line, boost and bridge, and being overtaken is earned by
+   * mistakes.  Rivals also lift for bends and for narrow cliff
+   * stretches, and tuck towards the middle of a narrow road.
+   */
+  const RIVAL_TUNING = {
+    paceScale: 1,
+    bendLiftPerCurve: 0.045,
+    bendLiftMax: 0.24,
+    narrowLiftMax: 0.08,
+    catchUpStart: 3500,
+    catchUpFull: 18000,
+    catchUpMax: 0.20,
+    easeOffStart: 3500,
+    easeOffFull: 18000,
+    easeOffMax: 0.12,
+    accelFactor: 0.95,
+    brakeRate: 5200,
+    laneRate: 0.6,
+  };
+  const RANK_NOTICE_SECONDS = 1.6;
+
+  /* Merge caller overrides over the defaults, clamped to sane ranges
+   * so a tuning experiment can never produce teleporting rivals. */
+  function resolveRivalTuning(overrides) {
+    const t = { ...RIVAL_TUNING, ...(overrides || {}) };
+    t.paceScale = clamp(Number(t.paceScale) || 1, 0.5, 1.5);
+    t.bendLiftPerCurve = clamp(Number(t.bendLiftPerCurve) || 0, 0, 0.3);
+    t.bendLiftMax = clamp(Number(t.bendLiftMax) || 0, 0, 0.8);
+    t.narrowLiftMax = clamp(Number(t.narrowLiftMax) || 0, 0, 0.5);
+    t.catchUpStart = Math.max(0, Number(t.catchUpStart) || 0);
+    t.catchUpFull = Math.max(t.catchUpStart + 1, Number(t.catchUpFull) || 0);
+    t.catchUpMax = clamp(Number(t.catchUpMax) || 0, 0, 0.5);
+    t.easeOffStart = Math.max(0, Number(t.easeOffStart) || 0);
+    t.easeOffFull = Math.max(t.easeOffStart + 1, Number(t.easeOffFull) || 0);
+    t.easeOffMax = clamp(Number(t.easeOffMax) || 0, 0, 0.5);
+    t.accelFactor = clamp(Number(t.accelFactor) || 0.95, 0.1, 2);
+    t.brakeRate = clamp(Number(t.brakeRate) || 5200, 500, 20000);
+    t.laneRate = clamp(Number(t.laneRate) || 0.6, 0.05, 3);
+    return t;
+  }
+
+  const smooth01 = (t) => { const c = clamp(t, 0, 1); return c * c * (3 - 2 * c); };
+
+  /* Bounded rubber band for a rival gap (rival position - player). */
+  function rubberBandFactor(gap, tuning) {
+    const t = resolveRivalTuning(tuning);
+    if (gap < -t.catchUpStart)
+      return 1 + t.catchUpMax * smooth01((-gap - t.catchUpStart) / (t.catchUpFull - t.catchUpStart));
+    if (gap > t.easeOffStart)
+      return 1 - t.easeOffMax * smooth01((gap - t.easeOffStart) / (t.easeOffFull - t.easeOffStart));
+    return 1;
+  }
+
+  /* The speed a rival is trying to hold right now. */
+  function rivalTargetSpeed(rival, playerZ, tuning) {
+    const t = resolveRivalTuning(tuning);
+    const seg = segmentAt(rival.position);
+    const bend = Math.abs(seg.curve);
+    let target = MAX_SPEED * rival.pace * t.paceScale
+      * (1 - Math.min(t.bendLiftMax, bend * t.bendLiftPerCurve))
+      * (1 - t.narrowLiftMax * (seg.narrowAmount || 0))
+      + gradeTopDelta(seg) * rival.pace * t.paceScale;
+    target *= rubberBandFactor(rival.position - playerZ, t);
+    return Math.max(0, target);
+  }
 
   function createRace(options = {}) {
     return {
@@ -415,6 +497,13 @@
       guardUntilZ: 0,
       guardMinX: -1.15,
       guardMaxX: 1.15,
+      // Local rank tracking (#28): current place, how it just changed
+      // (+1 = gained a place) and how long the HUD notice stays up.
+      // Multiplayer places come from the server, so these stay null/0.
+      rank: options.multiplayer ? null : 1 + RIVAL_DEFS.length,
+      rankDelta: 0,
+      rankNoticeSeconds: 0,
+      rivalTuning: resolveRivalTuning(options.rivalTuning),
       // Same-race snails arrive from the room server, never from local AI.
       rivals: options.multiplayer ? []
         : RIVAL_DEFS.map((d) => ({ ...d, position: d.grid, x: d.lane, speed: 0, finishedMs: null })),
@@ -430,28 +519,76 @@
     return 1 + state.rivals.filter((r) => r.position > state.position).length;
   }
 
-  function stepRival(rival, dt, playerZ, elapsedMs) {
-    const seg = segmentAt(rival.position);
-    // Rivals lift for bends, so a brave line through a corner gains real time.
-    const bend = Math.abs(seg.curve);
-    let target = MAX_SPEED * rival.pace * (1 - Math.min(0.38, bend * 0.085))
-      + gradeTopDelta(seg) * rival.pace;   // rivals climb and dive too (#27)
-    const gap = rival.position - playerZ;
-    if (gap > 26000) target *= 0.94;          // mild catch-up, not a rubber band
-    if (gap < -26000) target *= 1.05;
+  /* Nearest rival ahead of and behind the player, for the HUD gap
+   * readout.  Gaps are in track units, always positive. */
+  function rivalGaps(state) {
+    let ahead = null, behind = null;
+    for (const r of state.rivals) {
+      const gap = r.position - state.position;
+      if (gap > 0 && (!ahead || gap < ahead.gap)) ahead = { name: r.name, gap, color: r.color };
+      if (gap <= 0 && (!behind || -gap < behind.gap)) behind = { name: r.name, gap: -gap, color: r.color };
+    }
+    const nearest = !ahead ? behind : !behind ? ahead
+      : (ahead.gap <= behind.gap ? { ...ahead, direction: "ahead" } : { ...behind, direction: "behind" });
+    if (nearest && !nearest.direction) nearest.direction = nearest === ahead ? "ahead" : "behind";
+    return { ahead, behind, nearest };
+  }
+
+  function stepRival(rival, dt, playerZ, elapsedMs, tuning) {
+    const t = resolveRivalTuning(tuning);
+    const target = rivalTargetSpeed(rival, playerZ, t);
     const speed = rival.speed < target
-      ? Math.min(target, rival.speed + ACCELERATION * 0.92 * dt)
-      : Math.max(target, rival.speed - 5200 * dt);
-    // Drift towards the inside of the next bend, keeping their own lane bias.
+      ? Math.min(target, rival.speed + ACCELERATION * t.accelFactor * dt)
+      : Math.max(target, rival.speed - t.brakeRate * dt);
+    // Drift towards the inside of the next bend, keeping their own
+    // lane bias -- but tuck inside the edges of a narrow cliff road
+    // (#27) instead of driving the full width off the cliff.
     const ahead = segmentAt(rival.position + 2600);
-    const wanted = clamp(rival.lane * 0.55 + Math.sign(ahead.curve) * Math.min(0.55, Math.abs(ahead.curve) * 0.13), -0.78, 0.78);
-    const x = rival.x + clamp(wanted - rival.x, -0.55 * dt, 0.55 * dt);
-    const position = Math.min(rival.position + speed * dt, FINISH_Z + 9000);
+    // Look well ahead for a narrowing road so the tuck towards the
+    // middle starts before the taper, not on the cliff edge itself.
+    let narrowest = 1;
+    for (let d = 0; d <= 6500; d += 1300)
+      narrowest = Math.min(narrowest, segmentAt(rival.position + d).roadHalfWidth);
+    const laneLimit = Math.min(0.78, Math.max(0.3, narrowest - 0.26));
+    const wanted = clamp(
+      rival.lane * 0.55 + Math.sign(ahead.curve) * Math.min(0.55, Math.abs(ahead.curve) * 0.13),
+      -laneLimit, laneLimit);
+    const x = rival.x + clamp(wanted - rival.x, -t.laneRate * dt, t.laneRate * dt);
+    // Staggered run-off caps (by grid slot) so finished rivals do
+    // not pile onto one identical point past the line.
+    const position = Math.min(rival.position + speed * dt, FINISH_Z + 5000 + rival.grid);
     return {
       ...rival, speed, x, position,
       finishedMs: rival.finishedMs !== null ? rival.finishedMs
         : (position >= FINISH_Z ? elapsedMs : null),
     };
+  }
+
+  /* Rivals may not drive through each other either: a follower tucked
+   * right behind another snail in the same lane eases off and slides
+   * sideways (gradually, never a teleport) until they separate. */
+  function separateRivals(rivals, dt, tuning) {
+    const t = resolveRivalTuning(tuning);
+    const order = rivals.map((r, i) => i)
+      .sort((a, b) => rivals[b].position - rivals[a].position);
+    const out = rivals.map((r) => ({ ...r }));
+    for (let k = 1; k < order.length; k++) {
+      const follower = out[order[k]];
+      for (let j = 0; j < k; j++) {
+        const leader = out[order[j]];
+        const dz = leader.position - follower.position;
+        const dx = follower.x - leader.x;
+        if (dz < 0 || dz >= 650 || Math.abs(dx) >= 0.34) continue;
+        const side = dx !== 0 ? Math.sign(dx) : (follower.lane >= 0 ? 1 : -1);
+        const seg = segmentAt(follower.position);
+        const laneLimit = Math.min(0.85, Math.max(0.34, seg.roadHalfWidth - 0.18));
+        follower.x = clamp(
+          follower.x + side * Math.min(0.34 - Math.abs(dx), t.laneRate * 2 * dt),
+          -laneLimit, laneLimit);
+        follower.speed = Math.min(follower.speed, leader.speed + 200);
+      }
+    }
+    return out;
   }
 
   function stepRace(state, input = {}, dtSeconds = 0) {
@@ -513,7 +650,9 @@
        other snails are real people interpolated by multiplayer.js, so this
        physics step neither moves them nor lets network jitter brake you. */
     let rivals = state.multiplayer ? state.rivals
-      : state.rivals.map((r) => stepRival(r, dt, state.position, state.elapsedMs));
+      : separateRivals(
+        state.rivals.map((r) => stepRival(r, dt, state.position, state.elapsedMs, state.rivalTuning)),
+        dt, state.rivalTuning);
     for (const r of state.multiplayer ? [] : rivals) {
       if (Math.abs(r.position - state.position) < 620 && Math.abs(r.x - playerX) < 0.34) {
         if (speed > r.speed) speed = Math.max(r.speed * 0.99, speed - 6500 * dt);
@@ -563,6 +702,21 @@
       guardZoneId: guardActive ? state.guardZoneId : null,
     };
 
+    /* Rank changes (#28): any place gained or lost -- by overtaking,
+     * being overtaken, or a fall rewinding the player -- raises a
+     * short HUD notice.  Multiplayer rank is the server's, untouched. */
+    if (!state.multiplayer) {
+      const rank = racePosition(next);
+      next.rank = rank;
+      if (state.rank !== null && state.rank !== undefined && rank !== state.rank) {
+        next.rankDelta = state.rank - rank;
+        next.rankNoticeSeconds = RANK_NOTICE_SECONDS;
+      } else {
+        next.rankDelta = state.rankDelta || 0;
+        next.rankNoticeSeconds = Math.max(0, (state.rankNoticeSeconds || 0) - dt);
+      }
+    }
+
     /* Falling (#26): back to the last safe point passed -- the start
      * when none has been -- with the clock, rivals and boost history
      * untouched.  Only this snail moves; AI and remote snails are
@@ -586,6 +740,14 @@
       next.guardMinX = onPlanks ? back.x - 0.42 : -guardHalf;
       next.guardMaxX = onPlanks ? back.x + 0.42 : guardHalf;
       next.lastFallZoneId = fellIn.id;
+      if (!state.multiplayer) {
+        const rankAfterFall = racePosition(next);
+        if (rankAfterFall !== next.rank) {
+          next.rankDelta = next.rank - rankAfterFall;
+          next.rankNoticeSeconds = RANK_NOTICE_SECONDS;
+          next.rank = rankAfterFall;
+        }
+      }
     }
     // Formal same-race placings are Issue #9, decided by the server.
     if (finished && !state.multiplayer) next.finishPosition = racePosition(next);
@@ -600,6 +762,8 @@
     CLIFF_EDGE_X, RESPAWN_SPEED, GUARD_SPEED,
     segmentAt, surfaceAt, dangerZoneAt, safePointById,
     createRace, startRace, restartRace, stepRace,
-    racePosition, clamp, lerp,
+    racePosition, rivalGaps, RIVAL_DEFS, RIVAL_TUNING, RANK_NOTICE_SECONDS,
+    resolveRivalTuning, rubberBandFactor, rivalTargetSpeed, stepRival,
+    clamp, lerp,
   };
 });
