@@ -111,6 +111,129 @@
     };
   }
 
+  /*
+   * Issue #21 scenery layout.  This is a pure, deterministic plan: the
+   * renderer turns it into instanced meshes, while tests can prove zone
+   * coverage, density and clearance without a GPU.  Offsets use the same
+   * lateral units as race.js (road edge = +/-1, shortcut bridge on the
+   * right around +1.82).  Decorations never feed back into physics.
+   */
+  const SCENERY_ZONES = [
+    { id: "mountain", label: "山地弯道", start: 0, end: 240, ground: "#5f9c46", shoulder: "#8a7a5c" },
+    { id: "city", label: "城市街道", start: 240, end: 444, ground: "#7d858d", shoulder: "#a7adb3" },
+    { id: "coast", label: "海岸桥梁", start: 444, end: 684, ground: "#d8c58f", shoulder: "#b7a06e" },
+    { id: "desert", label: "沙漠坡地", start: 684, end: 885, ground: "#d9a960", shoulder: "#bd843f" },
+    { id: "tunnel-festival", label: "隧道与终点看台", start: 885, end: 1155, ground: "#6d8f57", shoulder: "#776a55" },
+  ];
+
+  function zoneAt(segment) {
+    const index = clamp(Math.floor(segment), 0, SCENERY_ZONES[SCENERY_ZONES.length - 1].end - 1);
+    return SCENERY_ZONES.find((zone) => index >= zone.start && index < zone.end)
+      || SCENERY_ZONES[SCENERY_ZONES.length - 1];
+  }
+
+  function createSceneryPlan(race) {
+    let seed = 20261217;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const plan = [];
+    const clearOffset = (segment, offset) => {
+      let result = offset;
+      const sign = result < 0 ? -1 : 1;
+      if (race.TRACK.boostPads.some((pad) => Math.abs(segment - pad.at) < 12)) {
+        result = sign * Math.max(Math.abs(result), 2.3);
+      }
+      if (race.SEGMENTS[segment] && race.SEGMENTS[segment].shortcut && result > 0) {
+        result = Math.max(result, 3.05);
+      }
+      if (Math.abs(segment - race.TRACK.finishIndex) < 8) {
+        result = sign * Math.max(Math.abs(result), 2.45);
+      }
+      return result;
+    };
+    const add = (kind, segment, offset, scale = 1, variant = 0) => {
+      if (segment < 0 || segment >= race.SEGMENTS.length) return;
+      plan.push({
+        kind,
+        segment,
+        offset: kind === "tunnel-arch" ? 0 : clearOffset(segment, offset),
+        scale,
+        variant,
+        zone: zoneAt(segment).id,
+      });
+    };
+    const side = (segment, salt = 0) => ((segment + salt) % 2 === 0 ? -1 : 1);
+
+    for (let segment = 0; segment < race.SEGMENTS.length; segment++) {
+      const zone = zoneAt(segment).id;
+      const jitter = rand();
+      if (zone === "mountain") {
+        if (segment % 3 === 0) add("pine", segment, side(segment) * (1.65 + jitter * 1.5), 0.9 + jitter * 0.8, segment % 3);
+        if (segment % 5 === 2) add("tree", segment, -side(segment) * (2.1 + jitter * 1.7), 0.85 + jitter * 0.6, segment % 4);
+        if (segment % 7 === 3) add("rock", segment, side(segment, 1) * (1.55 + jitter), 0.8 + jitter, segment % 3);
+        if (segment % 18 === 6) add("mountain", segment, side(segment) * (5.2 + jitter * 1.6), 1.1 + jitter * 0.7, segment % 4);
+        if (segment % 24 === 10) add("lamp", segment, -side(segment) * 1.48, 1, segment % 2);
+        if (segment === 28 || segment === 42) add("spectator-stand", segment, -2.75, 1, segment);
+      } else if (zone === "city") {
+        if (segment % 4 === 0) add("building", segment, side(segment) * (2.55 + jitter * 1.25), 0.85 + jitter * 1.15, segment % 6);
+        if (segment % 9 === 4) add("building", segment, -side(segment) * (4.15 + jitter * 1.5), 1.35 + jitter * 1.25, (segment + 2) % 6);
+        if (segment % 6 === 1) add("lamp", segment, side(segment) * 1.45, 1, segment % 2);
+        if (segment % 5 === 3) add("tree", segment, -side(segment) * (1.72 + jitter * 0.55), 0.72 + jitter * 0.35, segment % 4);
+        if (segment % 16 === 8) add("spectator-stand", segment, side(segment) * 2.65, 0.9, segment);
+        if (segment % 12 === 6) add("signpost", segment, -side(segment) * 1.52, 1, segment % 4);
+      } else if (zone === "coast") {
+        if (segment % 4 === 0) add("palm", segment, side(segment) * (1.72 + jitter * 1.15), 0.9 + jitter * 0.55, segment % 3);
+        if (segment % 6 === 2) add("lamp", segment, -side(segment) * 1.46, 1, segment % 2);
+        if (segment % 8 === 5) add("rock", segment, side(segment, 1) * (2.25 + jitter * 1.4), 0.9 + jitter * 0.8, segment % 3);
+        if (segment % 15 === 7) add("buoy", segment, side(segment) * (3.7 + jitter * 1.8), 0.9 + jitter * 0.5, segment % 3);
+        if (segment % 36 === 12) add("mountain", segment, -side(segment) * (5.8 + jitter), 0.72 + jitter * 0.45, segment % 4);
+        if (segment === 452 || segment === 628) add("spectator-stand", segment, -2.8, 1, segment);
+      } else if (zone === "desert") {
+        if (segment % 4 === 1) add("cactus", segment, side(segment) * (1.68 + jitter * 1.35), 0.85 + jitter * 0.65, segment % 3);
+        if (segment % 6 === 3) add("rock", segment, -side(segment) * (1.72 + jitter * 1.2), 0.8 + jitter * 0.9, segment % 3);
+        if (segment % 13 === 6) add("dune", segment, side(segment) * (3.9 + jitter * 1.8), 1 + jitter * 0.9, segment % 4);
+        if (segment % 18 === 9) add("mountain", segment, -side(segment) * (5.4 + jitter * 1.2), 0.95 + jitter * 0.6, segment % 4);
+        if (segment % 12 === 4) add("signpost", segment, side(segment) * 1.55, 1, segment % 4);
+        if (segment % 24 === 14) add("lamp", segment, -side(segment) * 1.48, 1, segment % 2);
+      } else {
+        const inTunnel = segment >= 892 && segment <= 1004;
+        if (inTunnel && segment % 8 === 4) add("tunnel-arch", segment, 0, 1, segment % 3);
+        if (inTunnel && segment % 6 === 1) add("lamp", segment, side(segment) * 1.45, 1, segment % 2);
+        if (!inTunnel && segment % 4 === 0) add("tree", segment, side(segment) * (1.78 + jitter * 1.25), 0.85 + jitter * 0.55, segment % 4);
+        if (!inTunnel && segment % 7 === 3) add("building", segment, -side(segment) * (3.15 + jitter * 1.5), 0.9 + jitter * 0.9, segment % 6);
+        if (!inTunnel && segment % 6 === 2) add("lamp", segment, -side(segment) * 1.46, 1, segment % 2);
+        if (segment % 17 === 8) add("mountain", segment, side(segment) * (5.1 + jitter * 1.4), 1 + jitter * 0.6, segment % 4);
+        if ([1049, 1064, 1089, 1108].includes(segment)) {
+          add("spectator-stand", segment, side(segment) * 2.62, 1.05, segment);
+        }
+      }
+    }
+    return plan;
+  }
+
+  function createSceneryMarkers(race) {
+    const dangerSigns = [];
+    let lastDanger = -100;
+    race.SEGMENTS.forEach((segment) => {
+      if (Math.abs(segment.curve) < 3.2 || segment.index - lastDanger < 42) return;
+      // Put the chevron on the outside of the bend, where a driver looks.
+      dangerSigns.push({
+        segment: segment.index,
+        offset: segment.curve > 0 ? -1.48 : 1.48,
+        direction: segment.curve > 0 ? 1 : -1,
+      });
+      lastDanger = segment.index;
+    });
+    return {
+      dangerSigns,
+      boostPads: race.TRACK.boostPads.map((pad) => pad.at),
+      shortcutEntry: race.TRACK.marks.shortcutEntry,
+      finish: race.TRACK.finishIndex,
+    };
+  }
+
   function snailDescriptors(state) {
     const player = {
       key: "player",
@@ -151,6 +274,10 @@
     ROAD_HALF_WIDTH,
     HEADING_PER_CURVE,
     createWorld,
+    SCENERY_ZONES,
+    zoneAt,
+    createSceneryPlan,
+    createSceneryMarkers,
     snailDescriptors,
   };
 });
