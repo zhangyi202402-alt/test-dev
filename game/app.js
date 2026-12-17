@@ -11,6 +11,10 @@
   const statusEl = document.getElementById("race-status");
   const fallbackEl = document.getElementById("webgl-fallback");
   const params = new URLSearchParams(location.search);
+  // Danger tension audio (#30): read-only on race state, silent
+  // until a user gesture unlocks it; settings stay adjustable for #31.
+  const dangerAudio = window.TurboDangerAudio
+    ? window.TurboDangerAudio.createDangerAudio({ race: R }) : null;
 
   let W = 0, H = 0, DPR = 1;
   let state = R.createRace();
@@ -229,6 +233,28 @@
         state.driftCharge >= 0.65 ? "#3dff9a" : "#ffcf4d");
     }
 
+    // Sound-state indicator (#30): tension level, heartbeat rate and
+    // whether audio is unlocked, so the sound is observable too.
+    if (dangerAudio && state.phase === "running") {
+      const audio = dangerAudio.getDebugState();
+      const w = Math.min(216, W - 24);
+      const x = W / 2 - w / 2;
+      const y = H - 88;
+      roundRect(x, y, w, 40, 12, "rgba(8,30,20,.55)");
+      const label = !audio.supported ? "紧张音效 · 浏览器不支持"
+        : !audio.unlocked ? "紧张音效 · 点击后启用"
+        : audio.paused ? "紧张音效 · 已暂停"
+        : audio.level > 0.02
+          ? `紧张音效 ${Math.round(audio.level * 100)}% · 心跳 ${audio.params.heartbeatBpm}`
+          : "紧张音效 0% · 安静";
+      text(label, W / 2, y + 13, 13, "#ffffff", "center", 800);
+      roundRect(x + 12, y + 26, w - 24, 7, 4, "rgba(255,255,255,.3)");
+      if (audio.level > 0.01) {
+        roundRect(x + 12, y + 26, (w - 24) * clamp(audio.level, 0, 1), 7, 4,
+          audio.level > 0.65 ? "#ff5d47" : audio.level > 0.3 ? "#ffd166" : "#3dff9a");
+      }
+    }
+
     if (state.phase === "countdown") {
       const n = Math.ceil(state.countdown - 0.6);
       for (let i = 0; i < 3; i++) {
@@ -248,6 +274,10 @@
   function syncOverlay() {
     if (state.phase === shownPhase) return;
     shownPhase = state.phase;
+    // Finished or back in the lobby: tension audio stops at once.
+    if (dangerAudio && (state.phase === "ready" || state.phase === "finished")) {
+      dangerAudio.stop();
+    }
     const hint = document.getElementById("hint");
     hint.style.display = state.phase === "running" ? "" : "none";
     hint.textContent = state.multiplayer
@@ -267,7 +297,7 @@
           <span><b>空格</b> 漂移/刹车</span>
           <span>手机按屏幕左/右，另有漂移按钮</span>
         </div>
-        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。</p>`;
+        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>`;
       startButton.hidden = false;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
@@ -299,6 +329,7 @@
   /* ---------------- loop and input ---------------- */
   let last = null, accumulator = 0, lastFalls = 0;
   function render(dt = 0) {
+    if (dangerAudio) dangerAudio.update(state, dt);
     if (renderer3d && !rendererFailed) renderer3d.render(state, clock, dt);
     drawHud();
     syncOverlay();
@@ -322,6 +353,15 @@
   }
 
   function begin() { active.clear(); shownPhase = ""; }
+  // AudioContext may only start from a user gesture: any tap/click
+  // or key press unlocks it, gains stay at zero until danger.
+  if (dangerAudio) {
+    window.addEventListener("pointerdown", () => dangerAudio.unlock(), { passive: true });
+    window.addEventListener("keydown", () => dangerAudio.unlock());
+    document.addEventListener("visibilitychange", () =>
+      dangerAudio.setPaused(document.hidden));
+    window.addEventListener("pagehide", () => dangerAudio.stop());
+  }
   startButton.addEventListener("click", () => { begin(); state = R.startRace(state); });
   restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace()); });
 
@@ -422,6 +462,16 @@
     rendererStats: () => renderer3d ? renderer3d.stats() : null,
     setQuality,
     get qualityMode() { return qualityMode; },
+    // Read-only audio debug state + the #31 settings hook.
+    dangerAudio: () => dangerAudio ? dangerAudio.getDebugState() : null,
+    setDangerAudioSettings: (settings) =>
+      dangerAudio ? dangerAudio.setSettings(settings) : null,
+    refreshDangerAudio: () => {
+      if (!dangerAudio) return null;
+      const debug = dangerAudio.update(state, 0.25, performance.now(), { force: true });
+      render(0);
+      return debug;
+    },
   };
 
   loadRenderer().then(() => render(0));
