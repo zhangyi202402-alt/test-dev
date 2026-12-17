@@ -13,7 +13,10 @@
    * behind the snail, and the physics below reads exactly the same segments:
    * bends push the snail outwards, grass is slow, boost pads have to be
    * driven over, and the shortcut is a narrow plank bridge that has to be
-   * steered onto and across.  Nothing teleports.
+   * steered onto and across.  The one deliberate exception is falling
+   * (Issue #26): leaving the plank bridge, or running far off the road
+   * on a cliff bend, puts the snail back at the last safe point it
+   * actually passed (the start if none), with the clock still running.
    */
 
   const SEGMENT_LENGTH = 200;
@@ -135,12 +138,59 @@
       };
     }
 
-    decorate(segments, marks, finishIndex);
-    return { segments, marks, finishIndex, boostPads };
+    /*
+     * Falling and safe points (#26).  Danger is deliberately narrow so
+     * ordinary grass stays recoverable: the core of the plank bridge
+     * (off its outer edge is a drop; sliding off the inner edge just
+     * lands back on the road), and the cliff bends where |curve| >= 3.9
+     * away from the bridge (running beyond |x| = 1.55 on the outside of
+     * the bend is a drop, the inside stays recoverable grass).  Safe
+     * points sit before each danger zone, plus along the planks
+     * themselves, so a fall only ever
+     * rewinds a little progress; the start is the fallback when no
+     * safe point has been passed yet.
+     */
+    const coreSegs = segments.filter((seg) => seg.shortcut && seg.shortcut.core);
+    const bridgeZone = {
+      id: "bridge", label: "木板桥",
+      startSeg: coreSegs[0].index, fallEndSeg: coreSegs[coreSegs.length - 1].index,
+      endSeg: s1, // guard protection lasts until the ramp rejoins the road
+    };
+    const dangerZones = [bridgeZone];
+    let run = null;
+    segments.forEach((seg) => {
+      const hard = Math.abs(seg.curve) >= 3.9
+        && !(seg.index >= bridgeZone.startSeg && seg.index <= bridgeZone.fallEndSeg);
+      if (hard && !run) run = { startSeg: seg.index, endSeg: seg.index };
+      if (hard && run) run.endSeg = seg.index;
+      if (!hard && run) { dangerZones.push(run); run = null; }
+    });
+    if (run) dangerZones.push(run);
+    dangerZones.slice(1).forEach((zone, i) => {
+      zone.id = `cliff-${i + 1}`;
+      zone.label = "悬崖弯道";
+      zone.fallEndSeg = zone.endSeg;
+      zone.endSeg += 18; // protection until the bend has eased off
+    });
+    dangerZones.sort((a, b) => a.startSeg - b.startSeg);
+
+    const safePoints = [{ id: "start", label: "起点", segment: 8, position: 1600, x: 0, zoneId: null }];
+    const addSafe = (id, label, segment, x, zoneId) => safePoints.push({
+      id, label, segment, position: segment * SEGMENT_LENGTH, x, zoneId,
+    });
+    addSafe("bridge-entry", "木板桥前安全点", marks.shortcutEntry - 10, 0.35, "bridge");
+    for (let seg = bridgeZone.startSeg + 19; seg <= bridgeZone.fallEndSeg - 25; seg += 25)
+      addSafe(`bridge-${seg}`, "木板桥安全点", seg, segments[seg].shortcut.center, "bridge");
+    dangerZones.filter((z) => z.id !== "bridge").forEach((zone) =>
+      addSafe(`${zone.id}-entry`, "悬崖弯道前安全点", zone.startSeg - 10, 0, zone.id));
+    safePoints.sort((a, b) => a.position - b.position);
+
+    decorate(segments, marks, finishIndex, safePoints, dangerZones);
+    return { segments, marks, finishIndex, boostPads, safePoints, dangerZones };
   }
 
   /* Deterministic garden scenery, so tests and screenshots are stable. */
-  function decorate(segments, marks, finishIndex) {
+  function decorate(segments, marks, finishIndex, safePoints, dangerZones) {
     let seed = 20261216;
     const rand = () => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
@@ -177,6 +227,16 @@
     sign(marks.shortcutEntry - 8, 1.55, "木板桥");
     sign(4, -1.6, "GO!");
     sign(finishIndex - 30, -1.6, "终点");
+    // Safe points and cliff warnings are signed where the driver can
+    // still act on them: before the zone, and beside the planks.
+    for (const safe of safePoints) {
+      if (safe.id === "start") continue;
+      sign(safe.segment, safe.x > 1.2 ? 2.62 : -1.58, "安全点");
+    }
+    for (const zone of dangerZones) {
+      if (zone.id === "bridge") sign(zone.startSeg - 16, 1.62, "桥边会掉落");
+      else sign(zone.startSeg - 16, segments[zone.startSeg].curve > 0 ? -1.62 : 1.62, "悬崖弯道");
+    }
     if (segments[finishIndex]) segments[finishIndex].sprites.push({ kind: "gantry", offset: 0, scale: 1, tint: 0 });
     if (segments[20]) segments[20].sprites.push({ kind: "gantry", offset: 0, scale: 1, tint: 1 });
   }
@@ -184,6 +244,13 @@
   const TRACK = buildTrack();
   const SEGMENTS = TRACK.segments;
   const FINISH_Z = TRACK.finishIndex * SEGMENT_LENGTH;
+  const START_Z = 1600;
+  const SAFE_POINTS = TRACK.safePoints;
+  const DANGER_ZONES = TRACK.dangerZones;
+  const CLIFF_EDGE_X = 1.55;        // beyond this on a cliff bend is a drop
+  const RESPAWN_SPEED = 2400;       // back at the safe point, rolling slowly
+  const GUARD_SPEED = 6200;         // guardrail protection caps speed too
+  const RESPAWN_NOTICE_SECONDS = 2.4;
   const TRACK_LENGTH = SEGMENTS.length * SEGMENT_LENGTH;
 
   function segmentAt(z) {
@@ -196,6 +263,29 @@
     if (seg.shortcut && Math.abs(x - seg.shortcut.center) <= seg.shortcut.width)
       return seg.shortcut.core ? "shortcut" : "ramp";
     return Math.abs(x) <= 1 ? "road" : "grass";
+  }
+
+  function safePointById(id) {
+    return SAFE_POINTS.find((safe) => safe.id === id) || SAFE_POINTS[0];
+  }
+
+  /* The danger zone a snail at (z, x) has fallen in, or null.  Ordinary
+   * grass is not a fall; only the bridge drop and cliff edges are. */
+  function dangerZoneAt(z, x) {
+    const seg = segmentAt(z);
+    for (const zone of DANGER_ZONES) {
+      if (seg.index < zone.startSeg || seg.index > zone.fallEndSeg) continue;
+      if (zone.id === "bridge") {
+        // Outer (right) edge only: the inner edge drops back to the road.
+        if (seg.shortcut && x > seg.shortcut.center + seg.shortcut.width + 0.08)
+          return zone;
+      } else {
+        // Outside of the bend only, where the danger sign stands.
+        const outside = seg.curve > 0 ? x < -CLIFF_EDGE_X : x > CLIFF_EDGE_X;
+        if (outside) return zone;
+      }
+    }
+    return null;
   }
 
   /* ------------------------------------------------------------------ */
@@ -227,6 +317,15 @@
       surface: "road",
       shortcutUsed: false,
       finishPosition: null,
+      // Falling (#26): last safe point actually passed, fall count for
+      // the room server, and guardrail protection after a respawn.
+      safePointId: "start",
+      falls: 0,
+      respawnNoticeSeconds: 0,
+      guardZoneId: null,
+      guardUntilZ: 0,
+      guardMinX: -1.15,
+      guardMaxX: 1.15,
       // Same-race snails arrive from the room server, never from local AI.
       rivals: options.multiplayer ? []
         : RIVAL_DEFS.map((d) => ({ ...d, position: d.grid, x: d.lane, speed: 0, finishedMs: null })),
@@ -277,6 +376,10 @@
     }
 
     const seg = segmentAt(state.position);
+    // Guardrail protection after a respawn (#26) lasts until the snail
+    // has left the danger zone it fell in, so the same drop cannot
+    // chain; it clamps the line and caps speed instead of helping.
+    const guardActive = Boolean(state.guardZoneId) && state.position < state.guardUntilZ;
     const steering = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const speedPct = state.speed / MAX_SPEED;
     const wantDrift = Boolean(input.drift && steering !== 0 && state.speed > 2600);
@@ -288,6 +391,7 @@
       + steering * (wantDrift ? 3.4 : 2.15) * grip * dt
       - seg.curve * 0.30 * speedPct * speedPct * (wantDrift ? 0.42 : 1) * dt;
     playerX = clamp(playerX, -2.6, 3.1);
+    if (guardActive) playerX = clamp(playerX, state.guardMinX, state.guardMaxX);
 
     const surface = surfaceAt(state.position, playerX);
     let boostSeconds = Math.max(0, state.boostSeconds - dt);
@@ -303,6 +407,7 @@
     let top = boostSeconds > 0 ? BOOST_SPEED : MAX_SPEED;
     if (surface === "grass") top = OFFROAD_SPEED;
     if (wantDrift) top = Math.min(top, MAX_SPEED * 0.93);
+    if (guardActive) top = Math.min(top, GUARD_SPEED);
     let speed = state.speed;
     if (braking) speed -= 9000 * dt;
     else if (speed < top) speed = Math.min(top, speed + (boostSeconds > 0 ? 7200 : ACCELERATION) * dt);
@@ -321,6 +426,7 @@
       if (Math.abs(r.position - state.position) < 620 && Math.abs(r.x - playerX) < 0.34) {
         if (speed > r.speed) speed = Math.max(r.speed * 0.99, speed - 6500 * dt);
         playerX = clamp(playerX + Math.sign(playerX - r.x || 1) * 1.6 * dt, -2.6, 3.1);
+        if (guardActive) playerX = clamp(playerX, state.guardMinX, state.guardMaxX);
       }
     }
 
@@ -338,13 +444,56 @@
     }
 
     const finished = position >= FINISH_Z;
+
+    /* Safe points are earned by driving past them (plank points only
+     * on the planks, see below). */
+    let safePoint = safePointById(state.safePointId);
+    for (const safe of SAFE_POINTS) {
+      if (safe.position <= safePoint.position || safe.position <= state.position
+        || safe.position > position) continue;
+      // Road safe points count when the line is crossed, even in the
+      // grass beside it; plank safe points must be driven on the planks,
+      // so the road around the hairpin never earns a bridge respawn.
+      const onLine = safe.x > 1.2
+        ? Math.abs(playerX - safe.x) <= 0.55 && surface !== "grass"
+        : true;
+      if (onLine) safePoint = safe;
+    }
+
     const next = {
       ...state,
       position, playerX, speed, elapsedMs, boostSeconds, boostsHit, rivals,
       drifting: wantDrift, driftCharge, steer: steering, surface,
       shortcutUsed: state.shortcutUsed || surface === "shortcut",
       phase: finished ? "finished" : "running",
+      safePointId: safePoint.id,
+      respawnNoticeSeconds: Math.max(0, (state.respawnNoticeSeconds || 0) - dt),
+      guardZoneId: guardActive ? state.guardZoneId : null,
     };
+
+    /* Falling (#26): back to the last safe point passed -- the start
+     * when none has been -- with the clock, rivals and boost history
+     * untouched.  Only this snail moves; AI and remote snails are
+     * never respawned by local physics. */
+    const fellIn = !finished && !guardActive ? dangerZoneAt(position, playerX) : null;
+    if (fellIn) {
+      const back = safePoint.position <= position ? safePoint : SAFE_POINTS[0];
+      const onPlanks = back.x > 1.2;
+      next.position = back.position;
+      next.playerX = back.x;
+      next.speed = RESPAWN_SPEED;
+      next.boostSeconds = 0;
+      next.driftCharge = 0;
+      next.drifting = false;
+      next.surface = surfaceAt(back.position, back.x);
+      next.falls = (state.falls || 0) + 1;
+      next.respawnNoticeSeconds = RESPAWN_NOTICE_SECONDS;
+      next.guardZoneId = fellIn.id;
+      next.guardUntilZ = (fellIn.endSeg + 1) * SEGMENT_LENGTH;
+      next.guardMinX = onPlanks ? back.x - 0.42 : -1.15;
+      next.guardMaxX = onPlanks ? back.x + 0.42 : 1.15;
+      next.lastFallZoneId = fellIn.id;
+    }
     // Formal same-race placings are Issue #9, decided by the server.
     if (finished && !state.multiplayer) next.finishPosition = racePosition(next);
     return next;
@@ -352,8 +501,10 @@
 
   return {
     SEGMENT_LENGTH, ROAD_WIDTH, MAX_SPEED, BOOST_SPEED, OFFROAD_SPEED,
-    COUNTDOWN_SECONDS, SEGMENTS, TRACK, FINISH_Z, TRACK_LENGTH,
-    segmentAt, surfaceAt, createRace, startRace, restartRace, stepRace,
+    COUNTDOWN_SECONDS, SEGMENTS, TRACK, FINISH_Z, TRACK_LENGTH, START_Z,
+    SAFE_POINTS, DANGER_ZONES, CLIFF_EDGE_X, RESPAWN_SPEED, GUARD_SPEED,
+    segmentAt, surfaceAt, dangerZoneAt, safePointById,
+    createRace, startRace, restartRace, stepRace,
     racePosition, clamp, lerp,
   };
 });

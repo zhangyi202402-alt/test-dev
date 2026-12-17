@@ -98,7 +98,10 @@
       status: player.status, targetPosition: player.position,
       targetX: player.x, targetSpeed: player.speed, targetAt: performance.now(),
     });
-    if (snap || Math.abs(player.position - remote.position) > 7000) {
+    // A fall respawn (#26) moves a remote snail backwards on purpose:
+    // snap to the safe point instead of sliding back through the track.
+    if (snap || Math.abs(player.position - remote.position) > 7000
+        || player.position < remote.position - 1500) {
       remote.position = player.position;
       remote.x = player.x;
       remote.speed = player.speed;
@@ -122,6 +125,13 @@
     state.position = mine.position;
     state.playerX = mine.x;
     state.countdown = 3.6;
+    // Resuming mid-race (#26): fall count and the last safe point the
+    // server position has passed, so a fall respawns nearby, not at
+    // the start.  Plank points only count from the planks.
+    state.falls = mine.falls || 0;
+    const passed = R.SAFE_POINTS.filter((safe) => safe.position <= mine.position
+      && (safe.x <= 1.2 || Math.abs(mine.x - safe.x) <= 0.55));
+    if (passed.length) state.safePointId = passed[passed.length - 1].id;
     game.begin();
     game.state = state;
     state.rivals = syncRemotes(true);
@@ -558,7 +568,13 @@
       if (lastFinishSent !== null && now - lastFinishSent < 1000) return;
       lastFinishSent = now;
     } else lastFinishSent = null;
-    send({ type: "progress", position: state.position, x: state.playerX, speed: state.speed });
+    // A fall since the server last accepted progress (#26) is reported
+    // as a respawn with the new fall count, the one backwards move the
+    // server accepts; if it is refused or lost, the next interval
+    // retries because the server's fall count still lags ours.
+    const respawned = (state.falls || 0) > ((mine && mine.falls) || 0);
+    send({ type: "progress", position: state.position, x: state.playerX, speed: state.speed,
+      ...(respawned ? { respawn: true, falls: state.falls } : {}) });
   }, 100);
 
   /* Server countdown and smooth remote snails. */
