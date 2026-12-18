@@ -118,12 +118,14 @@
    * lateral units as race.js (road edge = +/-1, shortcut bridge on the
    * right around +1.82).  Decorations never feed back into physics.
    */
+  // #44 candy palette: each zone keeps its identity, shoulders are
+  // warm sand/cream so the road edge reads against every ground.
   const SCENERY_ZONES = [
-    { id: "mountain", label: "山地弯道", start: 0, end: 240, ground: "#5f9c46", shoulder: "#8a7a5c" },
-    { id: "city", label: "城市街道", start: 240, end: 444, ground: "#7d858d", shoulder: "#a7adb3" },
-    { id: "coast", label: "海岸桥梁", start: 444, end: 684, ground: "#d8c58f", shoulder: "#b7a06e" },
-    { id: "desert", label: "沙漠坡地", start: 684, end: 885, ground: "#d9a960", shoulder: "#bd843f" },
-    { id: "tunnel-festival", label: "隧道与终点看台", start: 885, end: 1155, ground: "#6d8f57", shoulder: "#776a55" },
+    { id: "mountain", label: "山地弯道", start: 0, end: 240, ground: "#67b04c", shoulder: "#d9b77c" },
+    { id: "city", label: "城市街道", start: 240, end: 444, ground: "#cbb9a3", shoulder: "#e8dcc8" },
+    { id: "coast", label: "海岸桥梁", start: 444, end: 684, ground: "#ecd9a8", shoulder: "#d9b77c" },
+    { id: "desert", label: "沙漠坡地", start: 684, end: 885, ground: "#eebd7d", shoulder: "#c98d4b" },
+    { id: "tunnel-festival", label: "隧道与终点看台", start: 885, end: 1155, ground: "#74b95e", shoulder: "#d9b77c" },
   ];
 
   function zoneAt(segment) {
