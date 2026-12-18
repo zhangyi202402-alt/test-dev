@@ -803,6 +803,14 @@
     // the level card, so hide it while a level state is shown.
     const roomPanel = document.getElementById("multiplayer-panel");
     if (roomPanel) roomPanel.style.display = currentLevelNumber() ? "none" : "";
+    // Level entry belongs to the menu only.  Showing locked level
+    // buttons on a formal-track finish made players think that
+    // race should have unlocked level 2; a level finish instead
+    // leads onward through the next-level button.
+    const showLevelEntry = state.phase === "ready";
+    for (const el of document.querySelectorAll(".level-actions, .level-guide")) {
+      el.style.display = showLevelEntry ? "" : "none";
+    }
     const hint = document.getElementById("hint");
     hint.style.display = state.phase === "running" ? "" : "none";
     hint.textContent = state.multiplayer
@@ -812,7 +820,7 @@
         : state.level4
           ? "第4关：看信号灯节奏过升降桥，中段存档补给 · R 重开本关"
           : state.level3
-            ? "第3关：连压两块触发板保持快线，绕开一块换安全路线 · R 重开本关"
+            ? "第3关：岔口靠转向选路，右木板桥快、左主路稳 · R 重开本关"
             : state.level
               ? "← / → 或 A / D 转向 · 空格漂移/刹车 · R 就近重试（回安全点） · Q 画质"
               : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
@@ -825,11 +833,11 @@
       overlayCard.innerHTML = `
         <p class="kicker">三段综合 · 无新元素 · 压力 5/5</p>
         <h1>第5关 · 三段综合</h1>
-        <p class="lead">三段一次跑完，只组合已经学过的元素。</p>
+        <p class="lead">完整隧道赛道约 59 秒，三段一次跑完，只组合已经学过的元素。</p>
         <div class="keys">
-          <span><b>段一 分流选路</b> 连压两板走木板桥，绕开一块换主路</span>
+          <span><b>段一 分流选路</b> 分流门走开边吃加速，岔口右转木板桥、左转主路</span>
           <span><b>段二 升降桥时机</b> 绿灯快线、黄灯预警、红灯慢速带或桥头刹车等</span>
-          <span><b>段三 连续冲刺</b> 崖门选内/外侧线，终局升降桥后吃加速带漂移冲线</span>
+          <span><b>段三 连续冲刺</b> 崖门走开边，终局升降桥后吃加速带漂移冲线</span>
         </div>
         <p class="tip">段间有存档点，失败从当前段继续；结尾段无新教学，一次连续挑战。五只对手最强紧追。</p>`;
       startButton.textContent = "开始第5关";
@@ -842,12 +850,12 @@
       overlayCard.innerHTML = `
         <p class="kicker">沙漠坡地 · 多层坡地 · 压力 4/5</p>
         <h1>第4关 · 周期变化</h1>
-        <p class="lead">新规则只有周期升降桥：桥面按固定周期升起、降下。先在前段低压教学桥看懂节奏——绿灯高位可通行、黄灯闪烁预警即将降下、红灯低位只剩桥下慢速带——再完成两段式正式目标。</p>
+        <p class="lead">完整沙漠赛道约 59 秒。新规则只有周期升降桥：桥面按固定周期升起、降下。先在长绿灯教学桥看懂节奏——绿灯高位可通行、黄灯闪烁预警即将降下、红灯低位只剩桥下慢速带——再过正式桥与快周期桥。</p>
         <div class="keys">
           <span><b>前段教学</b> 看桥头信号灯和 HUD 倒计时过教学升降桥</span>
           <span><b>中段存档补给</b> 过存档点得加速补给，失败从中段继续</span>
           <span><b>正式目标 1/2</b> 正式升降桥：抢高位、桥头刹车等桥升起，或慢速带通过</span>
-          <span><b>正式目标 2/2</b> 沙岔门：连压两板走内侧快线，绕开一块开外侧安全线</span>
+          <span><b>正式目标 2/2</b> 沙门：压板后走开着的一边吃加速，再过快周期升降桥</span>
         </div>
         <p class="tip">桥低位时直冲会落到桥下慢速带，不会掉落；冲出沙坡边缘会回到最近的存档点继续。五只对手强速紧追。</p>`;
       startButton.textContent = "开始第4关";
@@ -860,13 +868,13 @@
       overlayCard.innerHTML = `
         <p class="kicker">海岸桥梁 · 多岔路 · 压力 3/5</p>
         <h1>第3关 · 岔路选择</h1>
-        <p class="lead">两道岔路都由联动分流门控制，你决定先开哪条：海岔门右开是木板桥近道、左开是主路发卡弯；崖岔门右开是悬崖外侧线、左开是内侧线。</p>
+        <p class="lead">完整海岸赛道约 52 秒。岔口靠转向选路：右转上木板桥近道快但会掉落，左转走主路发卡弯稳一点、能漂移蓄力。</p>
         <div class="keys">
-          <span><b>连压两块触发板</b> 保持快线（木板桥 / 外侧线）</span>
-          <span><b>绕开一块触发板</b> 从草地换安全路线（主路 / 内侧线）</span>
-          <span>压一块换路、再压一块换回来，选错能改选</span>
+          <span><b>岔口右转</b> 木板桥近道（快，掉落回安全点）</span>
+          <span><b>岔口左转</b> 主路发卡弯（稳，漂移蓄力）</span>
+          <span>后面的联动门走开着的一边吃加速，悬崖弯与窄路前有安全点</span>
         </div>
-        <p class="tip">关着的门是软护栏，只会减速并把你导向开启一侧，不会卡死；掉下去回安全点继续。先开哪条、后开哪条由你决定，安全路线慢一点，快线要冒掉落的风险。五只对手中速紧追。</p>`;
+        <p class="tip">关着的门是软护栏，只会减速并把你导向开启一侧，不会卡死；掉下去回最近安全点继续。快线冒掉落风险，稳线慢一点，由你决定。五只对手中速紧追。</p>`;
       startButton.textContent = "开始第3关";
       startButton.hidden = false;
       nextLevelButton.hidden = true;
@@ -901,7 +909,7 @@
         </div>
         <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>
         <p class="tip">五关按顺序解锁：通关一关开启下一关；也可独立进入 <a href="?level=3">第3关 · 岔路选择</a> · <a href="?level=4">第4关 · 周期变化</a> · <a href="?level=5">第5关 · 三段综合</a></p>`;
-      startButton.textContent = "单机开始";
+      startButton.textContent = "单机正式赛道（不解锁关卡）";
       startButton.hidden = false;
       nextLevelButton.hidden = true;
       restartButton.hidden = true;
@@ -922,10 +930,10 @@
         <h1 class="result">第 ${place} 名完赛</h1>
         <p class="big-time">${fmt(summary.timeMs)} 秒</p>
         <div class="keys">
-          <span>段一分流选路 <b>${sectionTime(1)}</b> · 海岔门 ${summary.seaRoute}（${summary.seaChoice}）</span>
+          <span>段一分流选路 <b>${sectionTime(1)}</b> · 岔口 ${summary.seaRoute}（${summary.seaChoice}）</span>
           <span>段二升降桥时机 <b>${sectionTime(2)}</b> · 存档点 ${summary.checkpointsReached}/3</span>
           <span>段三连续冲刺 <b>${sectionTime(3)}</b> · 崖门 ${summary.cliffRoute}（${summary.cliffChoice}）</span>
-          <span>加速箭头 <b>${summary.boostsHit} / 2</b> · 掉落 <b>${summary.falls} 次</b>（段一 ${summary.fallsBySection[1] || 0} / 段二 ${summary.fallsBySection[2] || 0} / 段三 ${summary.fallsBySection[3] || 0}）</span>
+          <span>加速箭头 <b>${summary.boostsHit} 个</b> · 掉落 <b>${summary.falls} 次</b>（段一 ${summary.fallsBySection[1] || 0} / 段二 ${summary.fallsBySection[2] || 0} / 段三 ${summary.fallsBySection[3] || 0}）</span>
         </div>
         <p class="tip">五关进度 <b>${levelProgress.completed.length} / 5 已通关</b>${Campaign && Campaign.isCampaignComplete(levelProgress) ? " · 五关全部通关！" : " · 还差未通关的关卡，回菜单按顺序补上"}</p>
         <p class="tip"><a href="?level=5">再跑一次第5关，换个选路和过桥时机</a> · <a href="?">回正式赛道</a></p>`;
@@ -944,7 +952,7 @@
           <span>教学升降桥进桥 <b>${summary.teachEntry}</b></span>
           <span>正式升降桥进桥 <b>${summary.formalEntry}</b></span>
           <span>中段存档补给 <b>${summary.checkpointReached ? "已存档" : "未到"}</b></span>
-          <span>沙岔门 <b>${summary.gateRoute}</b>（${summary.gateChoice}）</span>
+          <span>沙门 <b>${summary.gateRoute}</b>（${summary.gateChoice}）</span>
           <span>冲出沙坡 <b>${summary.falls} 次</b></span>
         </div>
         <p class="tip"><a href="?level=4">再跑一次第4关，换个过桥时机</a> · <a href="?">回正式赛道</a></p>`;
@@ -961,12 +969,12 @@
         <h1 class="result">第 ${place} 名完赛</h1>
         <p class="big-time">${fmt(summary.timeMs)} 秒</p>
         <div class="keys">
-          <span>海岔门 <b>${summary.seaRoute}</b>（${summary.seaChoice}）</span>
-          <span>崖岔门 <b>${summary.cliffRoute}</b>（${summary.cliffChoice}）</span>
+          <span>岔口 <b>${summary.seaRoute}</b>（${summary.seaChoice}）</span>
+          <span>悬崖线 <b>${summary.cliffRoute}</b>（${summary.cliffChoice}）</span>
           <span>出口加速箭头 <b>${summary.boostHit ? "吃到了" : "没吃到"}</b></span>
           <span>掉落 <b>${summary.falls} 次</b></span>
         </div>
-        <p class="tip"><a href="?level=3">再跑一次第3关，换个开启顺序</a> · <a href="?">回正式赛道</a></p>`;
+        <p class="tip"><a href="?level=3">再跑一次第3关，换条岔路</a> · <a href="?">回正式赛道</a></p>`;
       recordLevelFinish(3);
       startButton.hidden = true;
       restartButton.hidden = false;
@@ -990,7 +998,10 @@
             ? `<span>🌉 木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>` : ""}
           ${state.linkedSwitches
             ? `<span>联动分流门触发 <b>${gateFlips} 次</b></span>` : ""}
-        </div>`;
+        </div>
+        ${state.level
+          ? `<p class="finish-note">已通关${state.level.name}，下一关已解锁，点下方按钮进入。</p>`
+          : `<p class="finish-note">这是单机正式赛道，不解锁关卡。想解锁第2关：回菜单点「第1关 · 山地热身」并通关。</p>`}`;
       startButton.hidden = true;
       if (!state.level) {
         nextLevelButton.hidden = true;

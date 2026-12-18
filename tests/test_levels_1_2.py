@@ -152,47 +152,65 @@ assert.ok(track.segments.every(seg =>
 """)
 
     def test_level2_teaching_then_formal_gates(self):
-        # Acceptance 1+3: the teaching gate flips in the safe zone
-        # before the formal section, with the one-open-one-closed
-        # notice; formal gates then flip and the boost behind the
-        # open side is reachable; the level completes.
+        # Rewritten 2026-12-18: a full ~45-second city course.
+        # The teaching gate flips in the safe zone before the
+        # formal section, with the one-open-one-closed notice;
+        # four practice gates follow, each with a boost behind
+        # the side its plate opens; the level completes, and
+        # driving the closed side every time still cannot trap
+        # or drop the snail (soft guardrail).
         self.run_js("""
 const level = Levels.levelById(2);
-const [teach, blue, purple] = level.gates;
+const [teach, ...formal] = level.gates;
+assert.equal(level.gates.length, 5, 'teach + four practice gates');
 assert.ok(teach.gateSegment + teach.zoneSegments
     < level.formalStartSegment,
   'teaching gate zone ends before the formal section');
-for (const gate of [blue, purple])
+for (const gate of formal)
   assert.ok(gate.plateSegments[0] >= level.formalStartSegment,
     gate.id + ' is a formal-section gate');
-// Boost pads sit behind the side each formal plate opens.
+// Gates are spaced for reaction time, plates leave lane-change
+// distance, and the course is a full-length level.
+for (let i = 1; i < level.gates.length; i++)
+  assert.ok(level.gates[i].gateSegment
+      - level.gates[i - 1].gateSegment >= 250,
+    'gates are not stacked');
+for (const gate of level.gates)
+  assert.ok(gate.gateSegment - gate.plateSegments[0] >= 20,
+    'plate leaves time to change lanes');
 const track = race.levelTrack(2);
+assert.ok(track.finishIndex >= 1800,
+  'full-length course, finish segment ' + track.finishIndex);
 assert.equal(track.dangerZones.length, 0, 'no fall zones in level 2');
 assert.ok(track.segments.every(seg => !seg.shortcut
   && seg.roadHalfWidth === 1 && Math.abs(seg.curve) < 3.9),
   'open safe city layout: no shortcut, narrow or cliff bends');
-for (const [gate, pad] of [[blue, track.boostPads[0]],
-                           [purple, track.boostPads[1]]]) {
+// Boost pads sit behind the side each plate opens.
+level.gates.forEach((gate, i) => {
+  const pad = track.boostPads[i + 1];
   assert.ok(pad.at > gate.gateSegment, 'boost behind the gate');
   const openedSide = gate.initialOpen === 'left' ? 'right' : 'left';
   assert.equal(Math.sign(pad.lane), openedSide === 'left' ? -1 : 1,
     'boost lane is the side the plate opens');
-}
-const {s, gateEvents} = drive(2, (state, seg) =>
-  seg < 60 ? 0.5 : seg < 180 ? -0.45 : seg < 270 ? 0.45 : 0);
+});
+const openLane = (state, seg) => {
+  for (const group of state.linkedSwitches.groups) {
+    if (seg > group.plateSegments[0]
+        && seg < group.gateSegment + 40)
+      return group.openSide === 'left' ? -0.45 : 0.45;
+  }
+  return seg > 90 && seg < 140 ? -0.45 : 0;
+};
+const {s, gateEvents} = drive(2, openLane, 120);
 assert.equal(s.phase, 'finished', 'level 2 completes end to end');
 assert.equal(s.falls, 0);
-assert.deepEqual(s.boostsHit, [0, 1], 'both gate boosts reachable');
-assert.equal(gateEvents.length, 3, 'teach + two formal flips');
+assert.ok(s.boostsHit.length >= 4,
+  'gate boosts reachable: ' + s.boostsHit);
+assert.equal(gateEvents.length, 5, 'teach + four practice flips');
 assert.ok(gateEvents[0].seg < level.formalStartSegment,
   'first flip is the teaching press, in the safe zone');
 assert.match(gateEvents[0].notice, /分流门切换：(左开右关|右开左关)/);
-assert.ok(gateEvents[1].seg >= level.formalStartSegment);
-assert.ok(gateEvents[2].seg >= level.formalStartSegment);
-// Even driving the closed side every time cannot trap or drop
-// the snail: the soft guardrail still lets it finish.
-const wrong = drive(2, (state, seg) =>
-  seg < 60 ? -0.5 : seg < 180 ? 0.5 : seg < 270 ? -0.5 : 0).s;
+const wrong = drive(2, (state, seg) => -openLane(state, seg) || 0.5, 120).s;
 assert.equal(wrong.phase, 'finished', 'wrong side still completes');
 assert.equal(wrong.falls, 0);
 """)
@@ -249,27 +267,27 @@ assert.ok(s.position >= 230 * 200,
 // Level 2 retry: pass the mid safe point, flip gates, then retry.
 let t = race.startRace(race.createRace({level: 2}));
 for (let i = 0; i < 120 * 30
-     && Math.floor(t.position / 200) < 215; i++) {
+     && Math.floor(t.position / 200) < 500; i++) {
   const seg = Math.floor(t.position / 200);
-  const tx = seg < 60 ? 0.5 : seg < 180 ? -0.45 : 0.45;
+  const tx = 0;
   t = race.stepRace(t,
     {left: t.playerX > tx + 0.06, right: t.playerX < tx - 0.06}, 1 / 120);
 }
-assert.equal(t.safePointId, 'level2-mid');
+assert.equal(t.safePointId, 'level2-a');
 const elapsedBefore = t.elapsedMs;
 t = race.retryFromSafePoint(t);
 assert.equal(t.level.id, 2, 'retry stays in level 2');
-assert.equal(t.position, 205 * 200, 'back at the nearby safe point');
+assert.equal(t.position, 470 * 200, 'back at the nearby safe point');
 assert.equal(t.retries, 1);
 assert.ok(t.retryNoticeSeconds > 0);
 assert.equal(t.elapsedMs, elapsedBefore, 'clock keeps running');
 assert.deepEqual(t.linkedSwitches.groups.map(g => g.openSide),
-  ['left', 'right', 'left'], 'gates restored to initial sides');
-assert.deepEqual(t.linkedSwitches.groups.map(g => g.flips), [0, 0, 0]);
+  ['left', 'right', 'left', 'right', 'left'], 'gates restored to initial sides');
+assert.deepEqual(t.linkedSwitches.groups.map(g => g.flips), [0, 0, 0, 0, 0]);
 // The retried level still completes from there.
-for (let i = 0; i < 120 * 60 && t.phase !== 'finished'; i++) {
+for (let i = 0; i < 120 * 120 && t.phase !== 'finished'; i++) {
   const seg = Math.floor(t.position / 200);
-  const tx = seg < 270 ? 0.45 : 0;
+  const tx = 0;
   t = race.stepRace(t,
     {left: t.playerX > tx + 0.06, right: t.playerX < tx - 0.06}, 1 / 120);
 }

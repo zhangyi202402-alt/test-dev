@@ -180,6 +180,7 @@ body.webgl-unavailable #game { background: linear-gradient(#2f7fc9, #69a84f); }
 /* ---------- M01 start card / M02 finish card ---------- */
 #overlay {
   position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
   align-items: center; justify-content: flex-start; gap: 16px;
   padding: clamp(18px, 5vh, 52px) 16px 224px;
   background: linear-gradient(rgba(10, 45, 60, .42), rgba(10, 45, 60, .08) 55%, rgba(10,45,60,0) 78%);
@@ -512,4 +513,36 @@ body.no-race-controls #controls, body.no-race-controls #hint { display: none; }
   .level-actions button { font-size: 11.5px; padding: 6px 8px; min-height: 44px; white-space: normal; }
   #multiplayer-panel { padding: 14px 14px 12px; bottom: 8px; }
   #multiplayer-panel p { display: none; }
+}
+
+/* Menu clarity: say how the five levels unlock, on every screen
+ * size (never reuse .tip/.credit, which phones hide), and let the
+ * menu layer scroll so short phones can reach the level buttons
+ * instead of the multiplayer panel covering them. */
+#overlay > * { flex-shrink: 0; }
+.level-guide {
+  margin: 0; max-width: min(720px, 94vw); padding: 8px 16px; border-radius: 999px;
+  background: rgba(255, 246, 223, .94); border: 2px solid rgba(91, 58, 30, .55);
+  font-size: 14px; line-height: 1.5; font-weight: 800; color: var(--ink);
+  position: relative; z-index: 2;
+}
+@media (max-width: 760px) {
+  .level-guide { display: block; font-size: 12.5px; padding: 6px 12px; }
+}
+
+/* Finish notes must stay visible on phones (unlike .tip). */
+.finish-note { margin: 14px 0 0; font-size: 14px; line-height: 1.6; color: var(--muted); font-weight: 800; }
+@media (max-width: 760px) { .finish-note { display: block; font-size: 13px; } }
+
+/* Short desktop windows: compact the menu so the five level
+ * buttons sit above the multiplayer panel instead of under it. */
+@media (max-height: 900px) and (min-width: 761px) {
+  #overlay { padding-top: 10px; gap: 8px; }
+  #overlay-card { padding: 14px 24px 12px; }
+  #overlay-card h1 { font-size: 52px; }
+  #overlay-card .lead { font-size: 14.5px; margin-top: 6px; line-height: 1.45; }
+  #overlay-card .keys { margin-top: 8px; }
+  #overlay-card .keys span { padding: 5px 10px; font-size: 12.5px; }
+  .actions button { font-size: 19px; padding: 11px 40px; }
+  .level-guide { font-size: 12.5px; padding: 5px 12px; }
 }

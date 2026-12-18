@@ -40,12 +40,62 @@ class CampaignPageTests(unittest.TestCase):
                      "先通关第"):
             self.assertIn(text, app)
 
+    def test_menu_explains_unlocking_on_all_screens(self):
+        # Players mistook the formal track for level 1 and could not
+        # tell how level 2 unlocks, so the menu must say it plainly
+        # and the note must not hide on phones.
+        html = read("game", "index.html")
+        app = read("game", "app.js")
+        css = read("game", "styles.css")
+        self.assertIn("单机正式赛道（不解锁关卡）", html)
+        self.assertIn("单机正式赛道（不解锁关卡）", app)
+        guide = "五关挑战：第1关直接可玩，通关解锁下一关（联机不算，进度存本机）"
+        self.assertIn(guide, html)
+        self.assertLess(html.index("level-guide"), html.index("level-actions"))
+        self.assertIn(".level-guide", css)
+        self.assertNotIn(".level-guide { display: none", css)
+        # Short phones scroll the menu instead of the room panel
+        # covering the level buttons.
+        self.assertIn("overflow-y: auto", css)
+
+    def test_finish_screens_do_not_mix_formal_and_levels(self):
+        # A formal-track finish showed locked level buttons, so the
+        # player expected level 2 to unlock.  Level entry is menu
+        # only; level finishes lead on via the next-level button.
+        app = read("game", "app.js")
+        self.assertIn('const showLevelEntry = state.phase === "ready"', app)
+        self.assertIn('".level-actions, .level-guide"', app)
+        self.assertIn("这是单机正式赛道，不解锁关卡", app)
+        self.assertIn("下一关已解锁，点下方按钮进入", app)
+        self.assertIn("if (state.level) recordLevelFinish(state.level.id)", app)
+
     def test_approach_hints_exist(self):
         app = read("game", "app.js")
         for text in ("联动门：压触发板翻转一开一关，看绿箭头走开着的门",
                      "前方升降桥红灯低位：桥头刹车等升起，或慢速带通过",
                      "前方升降桥黄灯预警：即将降下，抢行或桥头刹车等"):
             self.assertIn(text, app)
+
+    def test_level_redesign_research_and_length_gradient(self):
+        # 2026-12-18 rewrite: research doc with sources exists,
+        # and levels 2-5 are full courses growing in length
+        # (finish segments), not formal-track slices.
+        doc = read("docs", "turbo-level-redesign-research.md")
+        for text in ("Mario Kart", "Trials", "Hill Climb",
+                     "Asphalt", "https://"):
+            self.assertIn(text, doc)
+        finishes = []
+        for name in ("levels.js", "level3.js", "level4.js", "level5.js"):
+            src = read("game", name)
+            self.assertNotIn("绕开一块", src)
+        for marker in ("finish segment 1870",):
+            self.assertIn(marker, read("game", "levels.js"))
+        for name, finish in (("level3.js", 2216), ("level4.js", 2452),
+                             ("level5.js", 2686)):
+            self.assertIn(f"FINISH_SEGMENT = {finish}",
+                          read("game", name))
+            finishes.append(finish)
+        self.assertEqual(finishes, sorted(finishes))
 
     def test_playtest_record_is_labelled_simulated(self):
         doc = read("docs", "turbo-five-levels-playtest.md")

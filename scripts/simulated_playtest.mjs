@@ -344,6 +344,7 @@ function summarise(levelId) {
         / subset.length).toFixed(3),
       avgTimeSeconds: +(subset.reduce((s, r) => s + r.timeSeconds, 0)
         / subset.length).toFixed(2),
+      avgPlace: +(subset.reduce((s, r) => s + (r.place || 6), 0) / subset.length).toFixed(2),
     };
   }
   const eventCounts = {};
@@ -368,6 +369,7 @@ function summarise(levelId) {
     avgBridgeLowSeconds: avg("bridgeLowSeconds"),
     avgStuckSeconds: avg("stuckSeconds"),
     avgTimeSeconds: avg("timeSeconds"),
+    avgPlace: +(levelRuns.reduce((sum, r) => sum + (r.place || 6), 0) / levelRuns.length).toFixed(2),
     byProfile,
     topEvents: Object.entries(eventCounts)
       .sort((a, b) => b[1] - a[1]).slice(0, 8)
@@ -402,10 +404,10 @@ if (args.json) {
       + ` / 桥低位 ${level.avgBridgeLow})`
       + ` 草地 ${level.avgGrassSeconds}s 关门内 ${level.avgGateClosedSeconds}s`
       + ` 桥低位内 ${level.avgBridgeLowSeconds}s 卡住 ${level.avgStuckSeconds}s`
-      + ` 平均用时 ${level.avgTimeSeconds}s`);
+      + ` 平均用时 ${level.avgTimeSeconds}s 平均名次 ${level.avgPlace}`);
     for (const [profile, data] of Object.entries(level.byProfile)) {
       console.log(`  ${profile}: 完成 ${data.finished}/${data.runs}`
-        + ` 平均失败+卡住 ${data.avgFailures} 平均用时 ${data.avgTimeSeconds}s`);
+        + ` 平均失败+卡住 ${data.avgFailures} 平均用时 ${data.avgTimeSeconds}s 平均名次 ${data.avgPlace}`);
     }
     if (level.topEvents.length) {
       console.log("  失败位置: "

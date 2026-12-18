@@ -98,76 +98,132 @@
       id: 2,
       name: "第2关 · 城市联动门",
       scene: "city",
-      sceneLabel: "城市街道（开阔安全新布局）",
+      sceneLabel: "城市街道（完整赛道）",
       pressure: 2,
-      /* The linked split gate is the only first-time new element;
-       * no periodic rule, no shortcut, no narrow/cliff stretches --
-       * the wide city road has no fall zones at all. */
+      /* Rewritten 2026-12-18 per docs/turbo-level-redesign-research.md:
+       * a full ~45-second city course (finish segment 1870), not a
+       * 9-second gate demo.  Structure: warm-up with no obstacles,
+       * one teaching gate on a safe straight, then practice gates
+       * alternating with bends/hills (sawtooth pacing), a final gate
+       * and a sprint.  Gates are ~330 segments apart with a sign
+       * 34 segments before each plate and 22 segments from plate to
+       * gate to change lanes; the boost pad sits behind the side
+       * the plate opens, so reading the state is the reward.  No
+       * shortcut, narrow or cliff stretches: the wide city road has
+       * no fall zones, a closed gate is only a soft guardrail. */
       elements: Object.freeze([
         "E01", "E02", "E03", "E04", "E05",
         "E07", "E09", "E10", "E14", "E15",
       ]),
       newRules: Object.freeze(["联动分流门"]),
       firstNewElement: "联动分流门",
-      /* Plates sit 16-18 segments before their gates (#58
-       * playtest tuning: 10 segments was too short to change
-       * lanes after the flip, so first-time drivers kept hitting
-       * the closed half despite reading the hint).
-       * Teaching first, in a safe straight before the formal
-       * section (segment 124): press the plate, watch one gate
-       * open and the other close, steer to the open side.  The two
-       * formal gates then put a boost pad behind the side the
-       * plate opens, so reading the state is the reward. */
-      formalStartSegment: 124,
+      formalStartSegment: 330,
       gates: Object.freeze([
         Object.freeze({
           id: "level2-teach", label: "教学门", color: "#f08c2e",
-          section: "level2-teach", plateSegments: Object.freeze([28]),
-          gateSegment: 44, zoneSegments: 8, initialOpen: "left",
+          section: "level2-teach", plateSegments: Object.freeze([226]),
+          gateSegment: 248, zoneSegments: 12, initialOpen: "left",
         }),
         Object.freeze({
           id: "level2-blue", label: "蓝门", color: "#3b82c4",
-          section: "level2-formal", plateSegments: Object.freeze([126]),
-          gateSegment: 144, zoneSegments: 12, initialOpen: "right",
+          section: "level2-formal", plateSegments: Object.freeze([558]),
+          gateSegment: 580, zoneSegments: 12, initialOpen: "right",
         }),
         Object.freeze({
           id: "level2-purple", label: "紫门", color: "#9b5de5",
-          section: "level2-formal", plateSegments: Object.freeze([216]),
-          gateSegment: 234, zoneSegments: 12, initialOpen: "left",
+          section: "level2-formal", plateSegments: Object.freeze([890]),
+          gateSegment: 912, zoneSegments: 12, initialOpen: "left",
+        }),
+        Object.freeze({
+          id: "level2-orange", label: "橙门", color: "#e4572e",
+          section: "level2-formal", plateSegments: Object.freeze([1222]),
+          gateSegment: 1244, zoneSegments: 12, initialOpen: "right",
+        }),
+        Object.freeze({
+          id: "level2-final", label: "终局门", color: "#c92a42",
+          section: "level2-formal", plateSegments: Object.freeze([1554]),
+          gateSegment: 1576, zoneSegments: 12, initialOpen: "left",
         }),
       ]),
-      rivalTuning: WEAK_RIVAL_TUNING,
-      intro: "新规则只有联动分流门：压过触发板，两扇门一开一关。"
-        + "先在安全教学区试一次，再进正式路段，绿色加速箭头在开着的门后。",
+      rivalTuning: Object.freeze({
+        paceScale: 0.98, frontPaceScale: 1,
+        catchUpMax: 0.14, easeOffMax: 0.08,
+      }),
+      intro: "完整城市赛道，约 45 秒：先热身，再在安全直道学联动分流门——"
+        + "压过触发板，两扇门一开一关，走开着的一边，加速箭头在开门后。"
+        + "后面四道门和弯道、坡道交替出现，看清一开一关再选边。",
       trackSpec: Object.freeze({
         roads: Object.freeze([
-          { straight: 18 },                    // teaching straight
-          { road: [22, 28, 22, -2.2, 3] },
+          { straight: 16 },
+          { road: [18, 24, 18, 2.0, 10] },
           { straight: 8 },
-          { road: [20, 26, 20, 2.6, -3] },
-          { straight: 8 },
-          { road: [20, 26, 20, -2.4, 3] },
+          { road: [18, 24, 18, -2.4, -8] },
           { straight: 6 },
-          { road: [16, 20, 16, 2.0, -2] },
+          { straight: 20 },
+          { road: [16, 22, 16, 2.0, 4] },
+          { straight: 8 },
+          { straight: 10 },
+          { road: [20, 30, 20, 2.4, 8] },
+          { straight: 8 },
+          { road: [16, 20, 16, -2.0, -8] },
+          { straight: 6 },
+          { straight: 20 },
+          { road: [16, 22, 16, -2.4, 4] },
+          { straight: 8 },
+          { road: [22, 30, 22, 2.4, 24] },
+          { straight: 10, hill: -12 },
+          { road: [20, 26, 20, -2.4, -18] },
+          { straight: 8 },
+          { straight: 20 },
+          { road: [16, 22, 16, 2.6, 4] },
+          { straight: 8 },
+          { straight: 10 },
+          { road: [20, 30, 20, -2.8, 8] },
+          { straight: 8 },
+          { road: [16, 20, 16, 3.1999999999999997, -8] },
+          { straight: 6 },
+          { straight: 20 },
+          { road: [16, 22, 16, -2.6, 4] },
+          { straight: 8 },
+          { straight: 12 },
+          { road: [16, 20, 16, 2.8, 6] },
+          { straight: 10 },
+          { road: [16, 20, 16, -2.8, -6] },
+          { straight: 8 },
+          { straight: 20 },
+          { road: [16, 22, 16, 2.8, 4] },
+          { straight: 8 },
+          { straight: 12 },
+          { road: [16, 20, 16, -2.6, 6] },
+          { straight: 10 },
+          { road: [16, 20, 16, 2.6, -6] },
+          { straight: 8 },
           { mark: "finish" },
           { straight: 10 },
         ]),
         boosts: Object.freeze([
-          { at: 160, lane: -0.45 },   // behind the blue gate's open side
-          { at: 252, lane: 0.45 },    // behind the purple gate's open side
+          { at: 120, lane: -0.45 },
+          { at: 282, lane: 0.45 },
+          { at: 614, lane: -0.45 },
+          { at: 946, lane: 0.45 },
+          { at: 1278, lane: -0.45 },
+          { at: 1610, lane: 0.45 },
         ]),
         shortcut: null,
-        narrowZones: Object.freeze([]),
+        narrowZones: Object.freeze([
+          // none
+        ]),
         safePoints: Object.freeze([
-          { id: "level2-teach-end", label: "教学区安全点", segment: 110, x: 0 },
-          { id: "level2-mid", label: "城市安全点", segment: 205, x: 0 },
-          { id: "level2-late", label: "城市安全点", segment: 295, x: 0 },
+          { id: "level2-a", label: "城市安全点", segment: 470, x: 0 },
+          { id: "level2-b", label: "城市安全点", segment: 1030, x: 0 },
+          { id: "level2-c", label: "城市安全点", segment: 1450, x: 0 },
         ]),
         signs: Object.freeze([
-          { at: 24, offset: -1.62, text: "联动分流门" },
-          { at: 29, offset: 1.62, text: "看一开一关" },
-          { at: 118, offset: -1.62, text: "正式路段" },
-          { at: 126, offset: 1.62, text: "加速在开门后" },
+          { at: 214, offset: -1.62, text: "教学门：压板看一开一关" },
+          { at: 546, offset: -1.62, text: "蓝门" },
+          { at: 878, offset: -1.62, text: "紫门" },
+          { at: 1210, offset: -1.62, text: "橙门" },
+          { at: 1542, offset: -1.62, text: "终局门" },
         ]),
       }),
     }),
