@@ -58,36 +58,53 @@ assert.ok(fx.QUALITY_TIERS.low.particleBudget <= 160);
 assert.ok(fx.QUALITY_TIERS.high.pixelRatioCap <= 1.75);
 """)
 
-    def test_initial_tier_uses_device_hints_and_manual_mode(self):
+    def test_initial_tier_is_finest_for_every_device(self):
+        # #46 scheme 1: no device is pre-downgraded.
         self.run_js("""
 assert.equal(fx.initialTier({ width: 1280, hardwareConcurrency: 8 }), 'high');
-assert.equal(fx.initialTier({ width: 390, hardwareConcurrency: 8 }), 'medium');
-assert.equal(fx.initialTier({ width: 390, hardwareConcurrency: 2 }), 'low');
-assert.equal(fx.initialTier({ width: 1280, saveData: true }), 'low');
+assert.equal(fx.initialTier({ width: 390, hardwareConcurrency: 8 }), 'high');
+assert.equal(fx.initialTier({ width: 390, hardwareConcurrency: 2 }), 'high');
+assert.equal(fx.initialTier({ width: 1280, saveData: true }), 'high');
 assert.equal(fx.normalizeQualityMode('LOW'), 'low');
 assert.equal(fx.normalizeQualityMode('bogus'), 'auto');
 """)
 
-    def test_auto_controller_downgrades_fast_upgrades_slow(self):
+    def test_finest_locked_slow_frames_only_prompt_never_downgrade(self):
         self.run_js("""
-const c = fx.createQualityController({ mode: 'auto', tier: 'high' });
-// Sustained slow frames drop a tier quickly.
-for (let i = 0; i < 30; i++) c.sample(50);
+const c = fx.createQualityController({ mode: 'auto' });
+assert.equal(c.tier, 'high');
+// Sustained slow frames: prompt pending, tier untouched.
+for (let i = 0; i < 60; i++) c.sample(50);
+assert.equal(c.tier, 'high');
+assert.equal(c.promptPending, true);
+// Keep finest: dismissed for the session, still high, no re-prompt.
+c.dismissPrompt();
+assert.equal(c.promptPending, false);
+for (let i = 0; i < 60; i++) c.sample(80);
+assert.equal(c.tier, 'high');
+assert.equal(c.promptPending, false);
+// Switching back via setMode('auto') re-arms the prompt.
+c.setMode('auto');
+for (let i = 0; i < 60; i++) c.sample(50);
+assert.equal(c.promptPending, true);
+// Only the player's smooth choice lowers the tier.
+assert.equal(c.chooseSmooth(), 'medium');
 assert.equal(c.tier, 'medium');
-for (let i = 0; i < 30; i++) c.sample(60);
-assert.equal(c.tier, 'low');
-// A brief fast burst must not bounce straight back up.
-for (let i = 0; i < 30; i++) c.sample(10);
-assert.equal(c.tier, 'low');
-// Sustained fast frames eventually upgrade one tier at a time.
-for (let i = 0; i < 900; i++) c.sample(10);
-assert.equal(c.tier, 'medium');
-// Manual mode pins the tier regardless of frame times.
+assert.equal(c.promptPending, false);
+// Manual modes pin the tier and never prompt (?quality= compat).
 c.setMode('high');
 for (let i = 0; i < 60; i++) c.sample(80);
 assert.equal(c.tier, 'high');
+assert.equal(c.promptPending, false);
+c.setMode('low');
+assert.equal(c.tier, 'low');
+// resetTiming (background/resize/context) clears slow evidence.
 c.setMode('auto');
-assert.equal(c.mode, 'auto');
+for (let i = 0; i < 10; i++) c.sample(50);
+c.resetTiming();
+for (let i = 0; i < 10; i++) c.sample(50);
+assert.equal(c.promptPending, false);
+assert.equal(c.tier, 'high');
 """)
 
     def test_effect_state_matches_gameplay_without_mutation(self):

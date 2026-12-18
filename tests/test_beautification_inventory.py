@@ -37,21 +37,21 @@ class BeautificationInventoryTests(unittest.TestCase):
 
     def test_rows_are_numbered_contiguously_per_category(self):
         expected = {"P": ("人物", 19), "B": ("建筑", 49),
-                    "M": ("菜单", 22), "U": ("按钮", 27)}
+                    "M": ("菜单", 23), "U": ("按钮", 31)}
         for prefix, (category, count) in expected.items():
             rows = [(int(n), c) for p, n, c in self.rows if p == prefix]
             self.assertEqual(list(range(1, count + 1)),
                              [n for n, _ in rows], prefix)
             self.assertTrue(all(c == category for _, c in rows), prefix)
-        self.assertEqual(117, len(self.rows))
-        self.assertIn("合计 117 项", self.doc)
+        self.assertEqual(122, len(self.rows))
+        self.assertIn("合计 122 项", self.doc)
 
     def test_every_row_has_a_checkbox(self):
         # #43/#44/#45 together ticked every row; #46 integration
-        # check requires the full 117/117.
-        self.assertEqual(117, self.doc.count("| - [ ] |")
+        # check requires the full 122/122.
+        self.assertEqual(122, self.doc.count("| - [ ] |")
                          + self.doc.count("| - [x] |"))
-        self.assertEqual(117, self.doc.count("| - [x] |"))
+        self.assertEqual(122, self.doc.count("| - [x] |"))
         self.assertEqual(0, self.doc.count("| - [ ] |"))
 
     def test_old_look_need_not_be_kept(self):
@@ -60,18 +60,19 @@ class BeautificationInventoryTests(unittest.TestCase):
 
     def test_every_button_is_inventoried(self):
         buttons = re.findall(r"<button[^>]*>", self.html)
-        self.assertEqual(27, len(buttons))
+        self.assertEqual(31, len(buttons))
         for tag in buttons:
             ident = (re.search(r'id="([^"]+)"', tag)
                      or re.search(r'data-control="([^"]+)"', tag)
-                     or re.search(r'data-thrill-(?:visual|audio)="([^"]+)"', tag))
+                     or re.search(r'data-thrill-(?:visual|audio)="([^"]+)"', tag)
+                     or re.search(r'data-quality-choice="([^"]+)"', tag))
             self.assertIsNotNone(ident, tag)
             attr = re.search(r'(data-[\w-]+)="([^"]+)"', tag)
             token = (f'{attr.group(1)}="{attr.group(2)}"' if attr
                      and "data-control" not in tag
-                     and "data-thrill" not in tag
+                     and "data-thrill" not in tag and "data-quality" not in tag
                      else ident.group(1))
-            if "data-thrill" in tag or "data-control" in tag:
+            if "data-thrill" in tag or "data-control" in tag or "data-quality" in tag:
                 token = f'{attr.group(1)}="{attr.group(2)}"'
             self.assertIn(token, self.doc, tag)
 

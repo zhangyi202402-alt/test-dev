@@ -69,11 +69,12 @@ class GamePageTests(unittest.TestCase):
         self.assertIn("代码生成的原创 3D 赛道", self.visible)
         # Issue #8 adds the room code and socket and #10 the shared
         # leaderboard panel; the renderer knows nothing about the
-        # board.  Browser storage is only the #31 thrill choice,
-        # encapsulated in thrill-settings.js -- not in the page.
+        # board.  Browser storage is only the #31 thrill choice
+        # (thrill-settings.js) and the #46 quality choice key.
         lowered = (self.html + self.app).lower()
         self.assertNotIn("排行榜", self.app)
-        self.assertNotIn("localstorage", lowered)
+        self.assertIn("turbo-quality-choice", self.app)
+        self.assertEqual(2, lowered.count("localstorage"))
         self.assertNotIn("sessionstorage", lowered)
 
 

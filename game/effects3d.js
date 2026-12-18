@@ -53,70 +53,80 @@ export function normalizeQualityMode(value) {
 }
 
 export function initialTier(hints = {}) {
-  if (hints.saveData) return "low";
-  const cores = hints.hardwareConcurrency || 4;
-  const width = hints.width || 1280;
-  if (cores <= 2) return "low";
-  if (width < 760 || cores <= 4) return "medium";
+  // #46 (user-confirmed scheme 1): everyone starts on the finest
+  // picture.  Device hints no longer pre-downgrade anyone; sustained
+  // slow frames only raise a one-time prompt (see controller below).
+  void hints;
   return "high";
 }
 
 /*
- * Auto quality: downgrade after ~0.9 s of sustained slow frames,
- * upgrade only after ~6 s of sustained fast frames, one tier at a
- * time, so the picture does not oscillate.  Manual modes pin a tier.
+ * Quality (#46, user-confirmed scheme 1): the default "auto" mode
+ * locks the finest tier and NEVER silently downgrades.  Sustained
+ * slow frames (~0.9 s of >34 ms frames, same threshold/hysteresis
+ * as the old auto logic) only set promptPending so the UI can ask
+ * once: keep finest, or switch to smooth.  Only the player's own
+ * choice (chooseSmooth / a manual mode) lowers the tier.  Manual
+ * modes (high/medium/low, e.g. ?quality=) pin a tier, no prompt.
  */
-export function createQualityController({ mode = "auto", tier = "medium" } = {}) {
+export function createQualityController({ mode = "auto", tier = "high" } = {}) {
   let currentMode = normalizeQualityMode(mode);
-  let currentTier = TIER_ORDER.includes(tier) ? tier : "medium";
-  if (currentMode !== "auto") currentTier = currentMode;
+  let currentTier = currentMode === "auto" ? "high"
+    : TIER_ORDER.includes(tier) && currentMode === tier ? tier : currentMode;
   let slowMs = 0;
-  let fastMs = 0;
+  let promptPending = false;
+  let promptDismissed = false;
   let emaMs = 0;
-
-  function step(delta) {
-    const index = TIER_ORDER.indexOf(currentTier) + delta;
-    if (index < 0 || index >= TIER_ORDER.length) return false;
-    currentTier = TIER_ORDER[index];
-    slowMs = 0;
-    fastMs = 0;
-    return true;
-  }
 
   return {
     get mode() { return currentMode; },
     get tier() { return currentTier; },
     get settings() { return QUALITY_TIERS[currentTier]; },
     get fps() { return emaMs > 0 ? Math.round(1000 / emaMs) : 0; },
+    get promptPending() { return promptPending; },
     sample(frameMs) {
       if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 1000) return currentTier;
       emaMs = emaMs === 0 ? frameMs : emaMs * 0.92 + frameMs * 0.08;
-      if (currentMode !== "auto") return currentTier;
+      if (currentMode !== "auto" || promptDismissed || promptPending) return currentTier;
       if (frameMs > 34) {
         slowMs += frameMs;
-        fastMs = 0;
-        if (slowMs >= 900) step(-1);
+        if (slowMs >= 900) promptPending = true;
       } else if (frameMs < 20) {
-        fastMs += frameMs;
         slowMs = Math.max(0, slowMs - frameMs * 2);
-        if (fastMs >= 6000) step(1);
       } else {
         slowMs = Math.max(0, slowMs - frameMs);
-        fastMs = 0;
       }
+      return currentTier;
+    },
+    // Player chose "keep finest": no downgrade, no more prompts
+    // this session (settings can still switch to smooth later).
+    dismissPrompt() {
+      promptPending = false;
+      promptDismissed = true;
+      slowMs = 0;
+      return currentTier;
+    },
+    // Player chose "smooth": only now does the tier drop.
+    chooseSmooth() {
+      promptPending = false;
+      promptDismissed = true;
+      slowMs = 0;
+      currentMode = "medium";
+      currentTier = "medium";
       return currentTier;
     },
     setMode(nextMode) {
       currentMode = normalizeQualityMode(nextMode);
-      if (currentMode !== "auto") currentTier = currentMode;
+      currentTier = currentMode === "auto" ? "high" : currentMode;
       slowMs = 0;
-      fastMs = 0;
+      promptPending = false;
+      promptDismissed = false;
       return currentTier;
     },
     resetTiming() {
-      // Returning from background must not look like a slow frame.
+      // Returning from background / resize / context restore must
+      // not look like slow frames and must not trigger the prompt.
       slowMs = 0;
-      fastMs = 0;
     },
   };
 }

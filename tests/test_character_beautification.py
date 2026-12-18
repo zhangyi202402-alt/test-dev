@@ -76,10 +76,10 @@ class CharacterBeautificationTests(unittest.TestCase):
                           self.doc, re.MULTILINE)
         self.assertEqual(19, len(rows))
         self.assertTrue(all(mark == "x" for _, mark in rows), rows)
-        # #44/#45 later ticked every other row too (#46: 117/117).
+        # #44/#45 later ticked every other row too (#46: 122/122).
         others = re.findall(r"^\| ([BMU]\d\d) \|.*\| - \[(.)\] \|$",
                             self.doc, re.MULTILINE)
-        self.assertEqual(98, len(others))
+        self.assertEqual(103, len(others))
         self.assertTrue(all(mark == "x" for _, mark in others))
 
 

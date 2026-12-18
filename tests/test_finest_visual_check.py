@@ -15,11 +15,17 @@ class FinestVisualCheckTest(unittest.TestCase):
         ):
             self.assertIn(name, doc)
 
-    def test_auto_quality_conflict_recorded_not_silently_changed(self):
+    def test_scheme1_confirmed_and_implemented(self):
         doc = (ROOT / "docs/turbo-finest-visual-check.md").read_text(encoding="utf-8")
-        self.assertIn("auto", doc)
+        self.assertIn("方案 1", doc)
         self.assertIn("不做低细腻", doc)
-        self.assertIn("请用户选", doc)
+        self.assertIn("继续最细腻", doc)
+        self.assertIn("切流畅", doc)
+        self.assertNotIn("请用户选一种", doc)
+        app = (ROOT / "game/app.js").read_text(encoding="utf-8")
+        self.assertIn("turbo-quality-choice", app)
+        self.assertIn("data-quality-choice", (ROOT / "game/index.html").read_text(encoding="utf-8"))
+        self.assertIn("quality-prompt", (ROOT / "game/index.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

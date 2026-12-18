@@ -2181,6 +2181,7 @@ function createSnailModel(descriptor) {
 
 export function createRenderer({
   canvas, race, track3d, onContextLost, onContextRestored, qualityMode = "auto",
+  onQualityPrompt,
 }) {
   const world = track3d.createWorld(race);
   const renderer = new THREE.WebGLRenderer({
@@ -2319,6 +2320,8 @@ export function createRenderer({
   }
 
   function resize(width, height) {
+    quality.resetTiming();
+    lastFrameAt = 0;
     viewport = { width, height };
     applyQuality();
     const cap = quality.settings.pixelRatioCap * (width < 760 ? 0.9 : 1);
@@ -2445,12 +2448,10 @@ export function createRenderer({
   function adaptQuality() {
     const now = performance.now();
     if (lastFrameAt && !document.hidden) {
-      const before = quality.tier;
+      const wasPending = quality.promptPending;
       quality.sample(now - lastFrameAt);
-      if (quality.tier !== before) {
-        applyQuality();
-        resize(viewport.width, viewport.height);
-      }
+      // #46: slow frames only ask once; they never downgrade alone.
+      if (!wasPending && quality.promptPending && onQualityPrompt) onQualityPrompt();
     }
     lastFrameAt = now;
   }
@@ -2492,6 +2493,13 @@ export function createRenderer({
     render,
     resize,
     setQualityMode,
+    dismissQualityPrompt: () => quality.dismissPrompt(),
+    chooseSmoothQuality: () => {
+      const tier = quality.chooseSmooth();
+      applyQuality();
+      resize(viewport.width, viewport.height);
+      return tier;
+    },
     world,
     stats: () => {
       let nanGeometries = 0;
@@ -2527,6 +2535,7 @@ export function createRenderer({
         nanGeometries,
         qualityTier: quality.tier,
         qualityMode: quality.mode,
+        qualityPromptPending: quality.promptPending,
         fps: quality.fps,
         pixelRatio: renderer.getPixelRatio(),
         shadows: renderer.shadowMap.enabled,

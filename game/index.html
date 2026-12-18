@@ -48,9 +48,27 @@
         <button type="button" data-thrill-audio="off">关</button>
       </div>
     </div>
+    <div class="thrill-row">
+      <span class="thrill-label">画面细腻度</span>
+      <div class="thrill-choices" role="group" aria-label="画面细腻度">
+        <button type="button" data-quality-choice="finest">最细腻</button>
+        <button type="button" data-quality-choice="smooth">流畅</button>
+      </div>
+    </div>
+    <p class="room-guide">默认最细腻，不会偷偷降低。设备跑得吃力时会先问你，选了流畅才降低；随时可在这里改回最细腻。</p>
     <p id="thrill-summary" role="status" aria-live="polite"></p>
     <div class="room-row">
       <button id="thrill-close" type="button">✓ 完成</button>
+    </div>
+  </section>
+
+  <section id="quality-prompt" role="alertdialog" aria-labelledby="quality-prompt-title"
+    aria-describedby="quality-prompt-text" hidden>
+    <h2 id="quality-prompt-title">画面有点吃力</h2>
+    <p id="quality-prompt-text">这台设备跑最细腻画面有点吃力，可能掉帧或发热。继续最细腻，还是切到流畅模式？选择会记住，设置里可改回。</p>
+    <div class="quality-prompt-actions">
+      <button id="quality-keep" type="button">继续最细腻</button>
+      <button id="quality-smooth" type="button">切流畅模式</button>
     </div>
   </section>
 

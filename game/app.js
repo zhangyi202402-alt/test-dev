@@ -75,16 +75,66 @@
   window.addEventListener("resize", resize);
   resize();
 
+  // Quality (#46, user-confirmed scheme 1): default locks the
+  // finest picture; sustained slow frames only pop a one-time
+  // prompt, and only the player's choice switches to smooth.
+  // The choice persists on this device; settings can switch back.
+  // ?quality=high|medium|low pins a tier for one visit (no save,
+  // no prompt); ?quality=auto is finest + prompt, as before named.
   const qualityModes = ["auto", "high", "medium", "low"];
+  const QUALITY_CHOICE_KEY = "turbo-quality-choice";
+  const storedQualityChoice = (() => {
+    try { return localStorage.getItem(QUALITY_CHOICE_KEY); } catch { return null; }
+  })();
+  let qualityChoice = storedQualityChoice === "smooth" ? "smooth" : "finest";
   let qualityMode = qualityModes.includes(params.get("quality"))
-    ? params.get("quality") : "auto";
-  function setQuality(mode) {
+    ? params.get("quality")
+    : qualityChoice === "smooth" ? "medium" : "auto";
+  const qualityPromptEl = document.getElementById("quality-prompt");
+  function saveQualityChoice(choice) {
+    qualityChoice = choice;
+    try { localStorage.setItem(QUALITY_CHOICE_KEY, choice); } catch { /* private mode */ }
+    document.querySelectorAll("[data-quality-choice]").forEach((button) =>
+      button.setAttribute("aria-pressed", String(button.dataset.qualityChoice === choice)));
+  }
+  function showQualityPrompt() {
+    if (qualityPromptEl) qualityPromptEl.hidden = false;
+  }
+  function hideQualityPrompt() {
+    if (qualityPromptEl) qualityPromptEl.hidden = true;
+  }
+  function setQuality(mode, { save = false } = {}) {
     if (!qualityModes.includes(mode)) return qualityMode;
     qualityMode = mode;
     if (renderer3d) renderer3d.setQualityMode(mode);
-    statusEl.textContent = `画质：${{ auto: "自动", high: "高", medium: "中", low: "低" }[mode]}`;
+    if (save) saveQualityChoice(mode === "medium" || mode === "low" ? "smooth" : "finest");
+    statusEl.textContent = `画质：${{ auto: "最细腻", high: "最细腻", medium: "流畅", low: "低" }[mode]}`;
     return qualityMode;
   }
+  document.getElementById("quality-keep")?.addEventListener("click", (event) => {
+    hideQualityPrompt();
+    if (renderer3d) renderer3d.dismissQualityPrompt();
+    saveQualityChoice("finest");
+    statusEl.textContent = "画质：最细腻（本次不再提示）";
+    event.currentTarget.blur();
+  });
+  document.getElementById("quality-smooth")?.addEventListener("click", (event) => {
+    hideQualityPrompt();
+    qualityMode = "medium";
+    if (renderer3d) renderer3d.chooseSmoothQuality();
+    saveQualityChoice("smooth");
+    statusEl.textContent = "画质：流畅（设置里可改回最细腻）";
+    event.currentTarget.blur();
+  });
+  document.querySelectorAll("[data-quality-choice]").forEach((button) =>
+    button.addEventListener("click", () => {
+      hideQualityPrompt();
+      setQuality(button.dataset.qualityChoice === "smooth" ? "medium" : "auto",
+        { save: true });
+      button.blur();
+    }));
+  saveQualityChoice(qualityChoice);
+  if (params.has("qualityprompt")) showQualityPrompt();
 
   function showWebglFallback() {
     rendererFailed = true;
@@ -105,6 +155,7 @@
         race: R,
         track3d: window.TurboTrack3D,
         qualityMode,
+        onQualityPrompt: showQualityPrompt,
         onContextLost: showWebglFallback,
         onContextRestored: () => {
           rendererFailed = false;
@@ -596,7 +647,8 @@
     }
     if (event.key === "q" || event.key === "Q") {
       const next = qualityModes[(qualityModes.indexOf(qualityMode) + 1) % qualityModes.length];
-      setQuality(next);
+      hideQualityPrompt();
+      setQuality(next, { save: true });
       return;
     }
     const control = keys[event.key];
@@ -681,6 +733,9 @@
     rendererStats: () => renderer3d ? renderer3d.stats() : null,
     setQuality,
     get qualityMode() { return qualityMode; },
+    get qualityChoice() { return qualityChoice; },
+    qualityPromptVisible: () => Boolean(qualityPromptEl && !qualityPromptEl.hidden),
+    showQualityPrompt,
     danger: () => dangerVisual,
     setDangerTuning: (next) => dangerTracker.setTuning(next),
     thrillSettings: () => ({ ...thrill }),

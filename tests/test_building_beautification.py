@@ -30,10 +30,10 @@ class BuildingBeautificationTests(unittest.TestCase):
                           self.doc, re.MULTILINE)
         self.assertEqual(49, len(rows))
         self.assertTrue(all(mark == "x" for _, mark in rows), rows)
-        # #45 later ticked menus/buttons too (#46: 117/117).
+        # #45 later ticked menus/buttons too (#46: 122/122).
         others = re.findall(r"^\| ([MU]\d\d) \|.*\| - \[(.)\] \|$",
                             self.doc, re.MULTILINE)
-        self.assertEqual(49, len(others))
+        self.assertEqual(54, len(others))
         self.assertTrue(all(mark == "x" for _, mark in others))
 
     def test_material_rules_from_issue41(self):
