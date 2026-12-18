@@ -40,59 +40,59 @@
 
 ## 建筑（49 项，含场景构筑物与场景特效）
 
-赛道分五段环境（`game/track3d.js` `SCENERY_ZONES`），每段的地面/路肩配色与纹理由 `game/renderer3d.js` `buildTrackMeshes`、`groundTexture`、`grassTexture` 生成；场景物件布局在 `createSceneryPlan`，建模在 `buildEnvironmentZones`、`buildScenery`、`buildGuardrails`、`buildDangerSigns`、`buildBackdrop`、`buildGantry`。
+赛道分五段环境（`game/track3d.js` `SCENERY_ZONES`），每段的地面/路肩配色与纹理由 `game/renderer3d.js` `buildTrackMeshes`、`groundTexture`、`grassTexture`、`stoneTexture` 生成；场景物件布局在 `createSceneryPlan`，建模在 `buildEnvironmentZones`、`buildScenery`、`buildGuardrails`、`buildDangerSigns`、`buildBackdrop`、`buildGantry`。
 
 | 编号 | 名称 | 类别 | 所在文件/函数 | 当前样子简述 | 换完 |
 | --- | --- | --- | --- | --- | --- |
-| B01 | 山地弯道段地面（`mountain`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-mountain`） | 绿色草地纹理加土色路肩，起伏地形带 | - [ ] |
-| B02 | 城市街道段地面（`city`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-city`） | 灰色方格地砖纹理加浅灰路肩 | - [ ] |
-| B03 | 海岸桥梁段地面（`coast`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-coast`） | 沙色地面加棕黄路肩，赛道架在水面上 | - [ ] |
-| B04 | 沙漠坡地段地面（`desert`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-desert`） | 橙黄沙地纹理加深棕路肩 | - [ ] |
-| B05 | 隧道与终点看台段地面（`tunnel-festival`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-tunnel-festival`） | 灰绿草地加灰棕路肩 | - [ ] |
-| B06 | 赛道路面与标线 | 建筑 | `buildTrackMeshes`、`roadTexture` | 深灰沥青噪点纹理，红白路缘、白色边线与车道虚线 | - [ ] |
-| B07 | 窄路悬崖崖面 | 建筑 | `buildTrackMeshes`（`narrow-cliff-face`） | 窄路段路边下沉的棕色岩面，路肩只剩一条唇边 | - [ ] |
-| B08 | 海岸海水 | 建筑 | `buildTrackMeshes`（`coast-water`） | 半透明蓝色平面水面，桥下两侧 | - [ ] |
-| B09 | 海岸桥墩 | 建筑 | `buildTrackMeshes`（`bridge-pier`） | 灰色圆柱桥墩，沿海岸段路两侧排布 | - [ ] |
-| B10 | 绿色加速带 | 建筑 | `buildTrackMeshes`（`boost-pad`）、`boostTexture` | 半透明绿色方块加白色三重箭头，呼吸闪烁 | - [ ] |
-| B11 | 木板桥近道桥面 | 建筑 | `buildTrackMeshes`、`shortcutGeometry`、`plankTexture` | 棕色木板纹理斜桥，架在发卡弯右侧 | - [ ] |
-| B12 | 木板桥桥桩 | 建筑 | `buildTrackMeshes`（`postMesh`） | 深棕小圆柱，沿桥面两侧排布，没有绳索栏杆 | - [ ] |
-| B13 | 起点棋盘线 | 建筑 | `buildTrackMeshes`、`checkerTexture` | 黑白棋盘格横线 | - [ ] |
-| B14 | 终点棋盘线 | 建筑 | `buildTrackMeshes`、`checkerTexture` | 黑白棋盘格横线 | - [ ] |
-| B15 | 起点龙门架「极速蜗牛」（`gantry`） | 建筑 | `buildGantry`、`textTexture` | 两根深灰圆柱加绿色横幅白字 | - [ ] |
-| B16 | 终点龙门架「终 点」 | 建筑 | `buildGantry`、`textTexture` | 两根深灰圆柱加深色横幅白字 | - [ ] |
-| B17 | 护栏立柱 | 建筑 | `buildGuardrails`（`guardrail-post`） | 浅灰小方柱，沿赛道两侧（窄路与隧道段除外） | - [ ] |
-| B18 | 护栏横杆 | 建筑 | `buildGuardrails`（`guardrail-rail`） | 红白相间长方杆，随坡道倾斜 | - [ ] |
-| B19 | 弯道危险指示牌（`danger-sign`） | 建筑 | `buildDangerSigns`、`createSceneryMarkers` | 灰杆加红底白字「‹‹‹/›››」箭头牌，立在弯道外侧 | - [ ] |
-| B20 | 窄路悬崖警告牌（`narrow-sign`） | 建筑 | `buildDangerSigns`、`createSceneryMarkers` | 灰杆加红底白字「窄路悬崖」牌 | - [ ] |
-| B21 | 路边文字告示牌（`sign-board`） | 建筑 | `game/race.js` `decorate`（`sign`）、`buildScenery` | 木杆加黄底棕字牌，文案有 GO!、近道 →、木板桥、安全点、桥边会掉落、窄路悬崖、悬崖弯道、过山车路段、陡坡俯冲、终点 | - [ ] |
-| B22 | 方向路牌（`signpost`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`signpost-pole`、`signpost-board`） | 木杆加「蜗牛赛道 ›」牌，牌面黄/绿/粉/蓝四色轮换 | - [ ] |
-| B23 | 城市楼房楼体与窗户 | 建筑 | `createSceneryPlan`（`building`）、`buildEnvironmentZones`（`building`）、`buildingTexture` | 方盒楼体，Canvas 画的窗户格子，六种浅色轮换，高度不一 | - [ ] |
-| B24 | 楼房屋顶 | 建筑 | `buildEnvironmentZones`（`building-roof`） | 红棕色四棱锥尖顶 | - [ ] |
-| B25 | 观众看台台阶 | 建筑 | `createSceneryPlan`（`spectator-stand`）、`buildEnvironmentZones`（`spectator-stand`） | 三层灰色阶梯长盒（观众本体见 P08） | - [ ] |
-| B26 | 看台顶棚 | 建筑 | `buildEnvironmentZones`（`spectator-roof`） | 红色扁长盒顶棚，无支柱 | - [ ] |
-| B27 | 隧道拱门 | 建筑 | `createSceneryPlan`（`tunnel-arch`）、`buildEnvironmentZones`（`tunnel-arch`） | 灰棕半圆环拱门，隧道段每隔一段一道 | - [ ] |
-| B28 | 隧道侧墙 | 建筑 | `buildEnvironmentZones`（`tunnel-wall`） | 灰棕长方盒墙段，三种灰棕轮换，留有透光缝 | - [ ] |
-| B29 | 路灯（`lamp`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`lamp-pole`、`lamp-head`） | 深灰细杆加发光黄白长方灯头 | - [ ] |
-| B30 | 松树（`pine`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`pine-trunk`、`pine-canopy`） | 棕色圆柱树干加三层深绿圆锥树冠 | - [ ] |
-| B31 | 阔叶树（`tree`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`tree-trunk`、`tree-canopy`）；旧布景 `game/race.js` `decorate` 与 `buildScenery` 也有同名 `tree` | 棕色圆柱树干加三团低多边形绿球树冠，两套布景系统各一份 | - [ ] |
-| B32 | 棕榈树（`palm`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`palm-trunk`、`palm-frond`） | 倾斜棕干加六片绿色圆锥叶，海岸段 | - [ ] |
-| B33 | 仙人掌（`cactus`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`cactus`、`cactus-arm`） | 绿色胶囊主干加两条胶囊手臂，沙漠段 | - [ ] |
-| B34 | 灌木丛（`bush`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 深绿低多边形球，山地与终点段 | - [ ] |
-| B35 | 蘑菇（`mushroom`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 红色圆锥伞盖，无菌柄和斑点 | - [ ] |
-| B36 | 花（`flower`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 粉色小球，无花茎花瓣 | - [ ] |
-| B37 | 花盆（`pot`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 陶土色圆台花盆，盆里没有植物 | - [ ] |
-| B38 | 花园围栏桩（`post`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 奶白小方桩，贴赛道两侧排布 | - [ ] |
-| B39 | 岩石（`rock`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`rock`）；旧布景 `decorate`/`buildScenery` 也有 `rock` | 灰色低多边形十二面体 | - [ ] |
-| B40 | 远山与雪顶（`mountain`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`mountain`、`mountain-snow`） | 灰绿大圆锥加白色小圆锥雪顶 | - [ ] |
-| B41 | 沙丘（`dune`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`dune`） | 压扁的橙黄球体，沙漠段 | - [ ] |
-| B42 | 海上浮标（`buoy`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`buoy`） | 橙红圆台浮标，海岸段水面 | - [ ] |
-| B43 | 远景群山 | 建筑 | `buildBackdrop`（`hills`） | 一圈灰绿大圆锥围在赛道远处 | - [ ] |
-| B44 | 云朵 | 建筑 | `buildBackdrop`（`puffs`） | 半透明白色低多边形球团，每朵四团 | - [ ] |
-| B45 | 天空与太阳 | 建筑 | `game/effects3d.js` `buildSky`（`sky-dome`）、`createEffects` | 渐变蓝天穹顶加太阳光晕，雾效与背景色在 `createRenderer` | - [ ] |
-| B46 | 光照与阴影 | 建筑 | `createRenderer`（半球光、方向光、阴影、色调映射） | 暖白阳光加蓝绿环境光，柔和阴影随画质档位开关 | - [ ] |
-| B47 | 漂移烟与草地尘 | 建筑 | `game/effects3d.js` `createEffects`（`spawnSmoke`、`softDotTexture`） | 白色/土黄柔边圆点粒子，从蜗牛尾部喷出 | - [ ] |
-| B48 | 加速火花 | 建筑 | `createEffects`（`spawnSpark`） | 绿色发光圆点粒子，加速时向后喷 | - [ ] |
-| B49 | 高速速度线 | 建筑 | `createEffects`（`updateSpeedLines`） | 镜头周围白色半透明短线，高速时出现 | - [ ] |
+| B01 | 山地弯道段地面（`mountain`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-mountain`） | 糖果绿草地：修剪条纹+草叶斑点+小野花，暖沙色路肩（#44 已换） | - [x] |
+| B02 | 城市街道段地面（`city`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-city`） | 暖米色方砖人行道：圆角砖缝+明暗交替砖面，奶油色路肩（#44 已换） | - [x] |
+| B03 | 海岸桥梁段地面（`coast`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-coast`） | 奶油沙滩：波浪涟漪纹+贝壳彩点，暖沙路肩（#44 已换） | - [x] |
+| B04 | 沙漠坡地段地面（`desert`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-desert`） | 蜜糖沙地：风纹波浪+小石子彩点，深蜜糖路肩（#44 已换） | - [x] |
+| B05 | 隧道与终点看台段地面（`tunnel-festival`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-tunnel-festival`） | 庆典草地：修剪条纹+更密的五彩小花，暖沙路肩（#44 已换） | - [x] |
+| B06 | 赛道路面与标线 | 建筑 | `buildTrackMeshes`、`roadTexture` | 暖蓝灰沥青：骨料斑点+轮迹抛光带，珊瑚红/奶油路缘，奶油边线与车道虚线（#44 已换） | - [x] |
+| B07 | 窄路悬崖崖面 | 建筑 | `buildTrackMeshes`（`narrow-cliff-face`） | `narrow-cliff-face` 暖色层理石纹崖面，路肩只剩一条唇边（#44 已换） | - [x] |
+| B08 | 海岸海水 | 建筑 | `buildTrackMeshes`（`coast-water`） | `coast-water` 清漆物理水面：渐变蓝+波光弧线+两岸泡沫边，缓慢流动（#44 已换） | - [x] |
+| B09 | 海岸桥墩 | 建筑 | `buildTrackMeshes`（`bridge-pier`） | `bridge-pier` 奶油锥形桥墩+`bridge-pier-band` 珊瑚色带与柱头盘（#44 已换） | - [x] |
+| B10 | 绿色加速带 | 建筑 | `buildTrackMeshes`（`boost-pad`）、`boostTexture` | `boost-pad` 薄荷绿圆角加速带：白边光晕+描边三重箭头，呼吸闪烁（#44 已换） | - [x] |
+| B11 | 木板桥近道桥面 | 建筑 | `buildTrackMeshes`、`shortcutGeometry`、`plankTexture` | 暖木板桥面：木纹年轮+圆角板端+钉头，深浅木色交替（#44 已换） | - [x] |
+| B12 | 木板桥桥桩 | 建筑 | `buildTrackMeshes`（`postMesh`） | `bridge-post` 木桩+`bridge-post-cap` 珊瑚球帽+`bridge-rope` 下垂绳索栏杆（#44 已换） | - [x] |
+| B13 | 起点棋盘线 | 建筑 | `buildTrackMeshes`、`checkerTexture` | `start-line` 倒角棋盘格+绿色边条（#44 已换） | - [x] |
+| B14 | 终点棋盘线 | 建筑 | `buildTrackMeshes`、`checkerTexture` | `finish-line` 倒角棋盘格+金色边条，与起点可区分（#44 已换） | - [x] |
+| B15 | 起点龙门架「极速蜗牛」（`gantry`） | 建筑 | `buildGantry`、`textTexture` | `gantry-post` 奶油柱+珊瑚环/底座+`gantry-finial` 金球+`gantry-banner` Toon 绿横幅白字+`gantry-bunting` 五彩三角旗（#44 已换） | - [x] |
+| B16 | 终点龙门架「终 点」 | 建筑 | `buildGantry`、`textTexture` | 同起点造型，`gantry-banner` 紫色横幅「终 点」+五彩三角旗（#44 已换） | - [x] |
+| B17 | 护栏立柱 | 建筑 | `buildGuardrails`（`guardrail-post`） | `guardrail-post` 奶油圆柱立柱+`guardrail-cap` 珊瑚球帽（窄路与隧道段除外）（#44 已换） | - [x] |
+| B18 | 护栏横杆 | 建筑 | `buildGuardrails`（`guardrail-rail`） | `guardrail-rail` 珊瑚红/奶油高光横杆，随坡道倾斜（#44 已换） | - [x] |
+| B19 | 弯道危险指示牌（`danger-sign`） | 建筑 | `buildDangerSigns`、`createSceneryMarkers` | `danger-sign` Toon 红底白边箭头牌，青绿杆+珊瑚球顶，立在弯道外侧（#44 已换） | - [x] |
+| B20 | 窄路悬崖警告牌（`narrow-sign`） | 建筑 | `buildDangerSigns`、`createSceneryMarkers` | `narrow-sign` Toon 红底白边「窄路悬崖」牌，青绿杆+珊瑚球顶（#44 已换） | - [x] |
+| B21 | 路边文字告示牌（`sign-board`） | 建筑 | `game/race.js` `decorate`（`sign`）、`buildScenery` | `sign-board` Toon 蜜黄圆角牌+棕字，木杆+珊瑚球顶，文案有 GO!、近道 →、木板桥、安全点、桥边会掉落、窄路悬崖、悬崖弯道、过山车路段、陡坡俯冲、终点（#44 已换） | - [x] |
+| B22 | 方向路牌（`signpost`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`signpost-pole`、`signpost-board`） | `signpost-pole` 木杆+`signpost-finial` 珊瑚球顶+`signpost-board` Toon 糖果色「蜗牛赛道 ›」牌（黄/绿/粉/蓝）（#44 已换） | - [x] |
+| B23 | 城市楼房楼体与窗户 | 建筑 | `createSceneryPlan`（`building`）、`buildEnvironmentZones`（`building`）、`buildingTexture` | `building` 糖果粉彩楼体：圆角玻璃窗（部分暖光）+花箱+条纹遮阳棚+拱门圆窗，八色轮换、矮胖比例（#44 已换） | - [x] |
+| B24 | 楼房屋顶 | 建筑 | `buildEnvironmentZones`（`building-roof`） | `building-roof` 圆润穹顶屋顶（珊瑚/青/紫/蜜糖/粉/蓝）+`roof-finial` 金球+`building-chimney` 陶土烟囱（#44 已换） | - [x] |
+| B25 | 观众看台台阶 | 建筑 | `createSceneryPlan`（`spectator-stand`）、`buildEnvironmentZones`（`spectator-stand`） | `spectator-stand` 三层糖果色台阶（奶油/粉/薄荷）+奶油前沿（观众本体见 P08）（#44 已换） | - [x] |
+| B26 | 看台顶棚 | 建筑 | `buildEnvironmentZones`（`spectator-roof`） | `spectator-roof` 红白条纹弧形遮阳棚+`stand-pole` 青绿支柱+`stand-bunting` 前沿五彩三角旗（#44 已换） | - [x] |
+| B27 | 隧道拱门 | 建筑 | `createSceneryPlan`（`tunnel-arch`）、`buildEnvironmentZones`（`tunnel-arch`） | `tunnel-arch` 暖石拱门+`tunnel-trim` 珊瑚饰环+`tunnel-keystone` 金色拱心石（#44 已换） | - [x] |
+| B28 | 隧道侧墙 | 建筑 | `buildEnvironmentZones`（`tunnel-wall`） | `tunnel-wall` 暖石块侧墙+草绿墙顶，留有透光缝（#44 已换） | - [x] |
+| B29 | 路灯（`lamp`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`lamp-pole`、`lamp-head`） | `lamp-pole` 青绿灯杆（喇叭底座）+`lamp-head` 暖光球形灯罩+`lamp-cap` 珊瑚灯帽（#44 已换） | - [x] |
+| B30 | 松树（`pine`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`pine-trunk`、`pine-canopy`） | `pine-trunk` 根部外扩树干+`pine-canopy` 三层圆润深绿树冠团+`pine-top` 金色顶球（#44 已换） | - [x] |
+| B31 | 阔叶树（`tree`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`tree-trunk`、`tree-canopy`）；旧布景 `game/race.js` `decorate` 与 `buildScenery` 也有同名 `tree` | `tree-trunk` 树干+`tree-canopy` 四团叶纹树冠，四分之一为粉色樱花树（#44 已换） | - [x] |
+| B32 | 棕榈树（`palm`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`palm-trunk`、`palm-frond`） | `palm-trunk` 环纹倾斜棕干+`palm-frond` 七片下垂叶团+`palm-coconut` 椰子，海岸段（#44 已换） | - [x] |
+| B33 | 仙人掌（`cactus`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`cactus`、`cactus-arm`） | `cactus` 光滑条纹绿主干+`cactus-arm` 双臂+`cactus-flower` 粉色顶花，沙漠段（#44 已换） | - [x] |
+| B34 | 灌木丛（`bush`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | `bush` 双团叶纹灌木+`bush-flower` 彩色小花点，山地与终点段（#44 已换） | - [x] |
+| B35 | 蘑菇（`mushroom`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | `mushroom-stem` 奶油菌柄+`mushroom-cap` 红底白斑圆顶伞盖（#44 已换） | - [x] |
+| B36 | 花（`flower`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | `flower-stem` 绿茎+`flower-petals` 粉/紫/白/橙花瓣盘+`flower-center` 金色花心（#44 已换） | - [x] |
+| B37 | 花盆（`pot`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | `pot` 陶土花盆+盆沿+`pot-plant` 叶团植物（#44 已换） | - [x] |
+| B38 | 花园围栏桩（`post`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | `post` 奶油花园围栏桩+`post-cap` 珊瑚球帽，山地与终点段贴赛道排布（#44 已换） | - [x] |
+| B39 | 岩石（`rock`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`rock`）；旧布景 `decorate`/`buildScenery` 也有 `rock` | `rock` 暖灰低多边形岩石，四种灰调轮换、压扁比例（#44 已换） | - [x] |
+| B40 | 远山与雪顶（`mountain`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`mountain`、`mountain-snow`） | `mountain` 渐变蓝绿圆润山体+`mountain-snow` 白色雪顶（#44 已换） | - [x] |
+| B41 | 沙丘（`dune`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`dune`） | `dune` 渐变蜜糖沙丘，光滑压扁球体，沙漠段（#44 已换） | - [x] |
+| B42 | 海上浮标（`buoy`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`buoy`） | `buoy` 红白条纹浮标+`buoy-top` 金色顶球，海岸段水面（#44 已换） | - [x] |
+| B43 | 远景群山 | 建筑 | `buildBackdrop`（`hills`） | `backdrop-hills` 一圈渐变雾蓝绿远山，带淡紫/淡蓝雾色变化（#44 已换） | - [x] |
+| B44 | 云朵 | 建筑 | `buildBackdrop`（`puffs`） | `cloud-puffs` 蓬松五团云朵（暖白微光）+`backdrop-balloon` 三只条纹庆典热气球（#44 已换） | - [x] |
+| B45 | 天空与太阳 | 建筑 | `game/effects3d.js` `buildSky`（`sky-dome`）、`createEffects` | `sky-dome` 糖果天蓝渐变：深蓝天顶→浅蓝→暖奶油地平线，太阳圆盘+双层光晕，雾色与地平线协调（#44 已换） | - [x] |
+| B46 | 光照与阴影 | 建筑 | `createRenderer`（半球光、方向光、阴影、色调映射） | 暖金阳光+冷蓝天空填充+暖棕地面反弹（暖光冷影），柔和阴影带 bias 防痤疮，随画质档位开关（#44 已换） | - [x] |
+| B47 | 漂移烟与草地尘 | 建筑 | `game/effects3d.js` `createEffects`（`spawnSmoke`、`softDotTexture`） | 多瓣蓬松烟雾精灵：漂移暖白烟/草地沙尘，柔边大粒子（#44 已换） | - [x] |
+| B48 | 加速火花 | 建筑 | `createEffects`（`spawnSpark`） | 四角星光加速火花：薄荷绿与金色交替，加速时向后喷（#44 已换） | - [x] |
+| B49 | 高速速度线 | 建筑 | `createEffects`（`updateSpeedLines`） | 高速速度线：加色混合、线头薄荷白线尾渐隐，高速时出现（#44 已换） | - [x] |
 
 ## 菜单（22 项，含面板、HUD 与提示）
 
@@ -167,3 +167,5 @@
 - 未在本地静态预览里实际进入的：真实联机大厅/名次/房间条（M04–M06、U17–U25，需 Worker 房间服务）、WebGL 失败面板（M09，需禁用 WebGL）、倒计时与危险叠加的动态瞬间（M17/M18）。这些按源码逐项列入，整合美化时需在联机环境再复核一次。
 
 - #43 人物美化：P01–P19 已全部换完并勾选，截图见 `docs/screenshots/issue43-*.jpg`（玩家近景、对手同框、看台观众、比赛中跟随视角，桌面与手机）。建筑/菜单/按钮未动，仍待 #44/#45 等后续 Issue。
+
+- #44 建筑美化：B01–B49 已全部换完并勾选，截图见 `docs/screenshots/issue44-*.jpg`（五段场景、城市楼房、看台、隧道，桌面与手机）。人物未动（#43 已换），菜单/按钮未动，仍待 #45。

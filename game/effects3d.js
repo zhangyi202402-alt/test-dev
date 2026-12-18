@@ -178,16 +178,42 @@ export function createParticlePool(budget = 240) {
   };
 }
 
+// B47: puffy multi-lobe smoke sprite, warm white core.
 function softDotTexture(THREE) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 96;
+  const ctx = canvas.getContext("2d");
+  const lobes = [[48, 52, 30], [32, 42, 20], [64, 42, 21], [48, 34, 19], [38, 62, 17], [60, 62, 17]];
+  for (const [x, y, r] of lobes) {
+    const gradient = ctx.createRadialGradient(x, y, 1, x, y, r);
+    gradient.addColorStop(0, "rgba(255,252,244,.85)");
+    gradient.addColorStop(0.6, "rgba(255,250,238,.38)");
+    gradient.addColorStop(1, "rgba(255,250,238,0)");
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+// B48: four-point star sparkle sprite for boost sparks.
+function sparkTexture(THREE) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext("2d");
-  const gradient = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  const gradient = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
   gradient.addColorStop(0, "rgba(255,255,255,1)");
-  gradient.addColorStop(0.55, "rgba(255,255,255,.45)");
+  gradient.addColorStop(0.35, "rgba(255,255,255,.55)");
   gradient.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 64, 64);
+  ctx.beginPath();
+  ctx.moveTo(32, 1);
+  ctx.quadraticCurveTo(36, 26, 63, 32);
+  ctx.quadraticCurveTo(36, 38, 32, 63);
+  ctx.quadraticCurveTo(28, 38, 1, 32);
+  ctx.quadraticCurveTo(28, 26, 32, 1);
+  ctx.fill();
   return new THREE.CanvasTexture(canvas);
 }
 
@@ -197,8 +223,9 @@ function buildSky(THREE) {
     depthWrite: false,
     fog: false,
     uniforms: {
-      topColor: { value: new THREE.Color(0x3f8fd2) },
-      horizonColor: { value: new THREE.Color(0xcfe8dd) },
+      topColor: { value: new THREE.Color(0x2f9be8) },
+      midColor: { value: new THREE.Color(0x8fd0f2) },
+      horizonColor: { value: new THREE.Color(0xfdeec9) },
       sunDirection: { value: new THREE.Vector3(0.45, 0.62, 0.35).normalize() },
       sunColor: { value: new THREE.Color(0xfff3c4) },
     },
@@ -212,14 +239,17 @@ function buildSky(THREE) {
     fragmentShader: `
       varying vec3 vDirection;
       uniform vec3 topColor;
+      uniform vec3 midColor;
       uniform vec3 horizonColor;
       uniform vec3 sunDirection;
       uniform vec3 sunColor;
       void main() {
         float h = clamp(vDirection.y, -0.08, 1.0);
-        vec3 color = mix(horizonColor, topColor, pow(max(h, 0.0), 0.62));
+        vec3 color = mix(horizonColor, midColor, smoothstep(0.0, 0.22, h));
+        color = mix(color, topColor, smoothstep(0.18, 0.75, h));
         float sunAmount = max(dot(normalize(vDirection), sunDirection), 0.0);
-        color += sunColor * (pow(sunAmount, 220.0) * 0.9 + pow(sunAmount, 8.0) * 0.16);
+        color += sunColor * (pow(sunAmount, 900.0) * 1.15
+          + pow(sunAmount, 180.0) * 0.55 + pow(sunAmount, 6.0) * 0.14);
         gl_FragColor = vec4(color, 1.0);
       }`,
   });
@@ -276,10 +306,10 @@ export function createEffects(THREE, scene) {
   scene.add(sky);
   const texture = softDotTexture(THREE);
   const smokePoints = buildPoints(THREE, texture, {
-    size: 2.6, opacity: 0.34, blending: THREE.NormalBlending, color: 0xffffff,
+    size: 3.1, opacity: 0.3, blending: THREE.NormalBlending, color: 0xffffff,
   });
-  const sparkPoints = buildPoints(THREE, texture, {
-    size: 1.05, opacity: 0.95, blending: THREE.AdditiveBlending, color: 0xffffff,
+  const sparkPoints = buildPoints(THREE, sparkTexture(THREE), {
+    size: 1.5, opacity: 0.95, blending: THREE.AdditiveBlending, color: 0xffffff,
   });
   scene.add(smokePoints, sparkPoints);
 
@@ -288,8 +318,12 @@ export function createEffects(THREE, scene) {
   lineGeometry.setAttribute(
     "position", new THREE.BufferAttribute(new Float32Array(lineCount * 6), 3),
   );
+  lineGeometry.setAttribute(
+    "color", new THREE.BufferAttribute(new Float32Array(lineCount * 6), 3),
+  );
   const speedLines = new THREE.LineSegments(lineGeometry, new THREE.LineBasicMaterial({
-    color: 0xeaf7ff, transparent: true, opacity: 0, depthWrite: false,
+    transparent: true, opacity: 0, depthWrite: false,
+    vertexColors: true, blending: THREE.AdditiveBlending,
   }));
   speedLines.frustumCulled = false;
   speedLines.renderOrder = 7;
@@ -324,9 +358,9 @@ export function createEffects(THREE, scene) {
       vz: -forward.z * (2 + rand() * 3) + right.z * side * (1 + rand() * 2),
       life: 0.55 + rand() * 0.65,
       drag: 1.4,
-      r: dusty ? 0.62 : 0.92,
-      g: dusty ? 0.52 : 0.94,
-      b: dusty ? 0.34 : 0.96,
+      r: dusty ? 0.78 : 0.98,
+      g: dusty ? 0.62 : 0.96,
+      b: dusty ? 0.38 : 0.92,
       intensity,
     });
   }
@@ -342,7 +376,10 @@ export function createEffects(THREE, scene) {
       vz: -forward.z * (9 + rand() * 9),
       life: 0.32 + rand() * 0.4,
       gravity: -2.5,
-      r: 0.35, g: 1.0, b: 0.55,
+      // Mint and gold sparkles alternate (#44 candy accents).
+      ...(rand() > 0.45
+        ? { r: 0.35, g: 1.0, b: 0.6 }
+        : { r: 1.0, g: 0.82, b: 0.35 }),
     });
   }
 
@@ -365,9 +402,14 @@ export function createEffects(THREE, scene) {
       const length = 2.2 + intensity * 4.5;
       position.setXYZ(i * 2, cx, cy, cz);
       position.setXYZ(i * 2 + 1, cx - forward.x * length, cy, cz - forward.z * length);
+      // Head bright mint-white, tail fades out (additive blending).
+      const color = speedLines.geometry.attributes.color;
+      color.setXYZ(i * 2, 0.75, 1.0, 0.92);
+      color.setXYZ(i * 2 + 1, 0.05, 0.12, 0.1);
     }
     speedLines.geometry.setDrawRange(0, lineCount * 2);
     position.needsUpdate = true;
+    speedLines.geometry.attributes.color.needsUpdate = true;
   }
 
   return {
