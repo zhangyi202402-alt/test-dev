@@ -10,6 +10,9 @@
   const overlayCard = document.getElementById("overlay-card");
   const startButton = document.getElementById("start-button");
   const restartButton = document.getElementById("restart-button");
+  const nextLevelButton = document.getElementById("next-level-button");
+  const levelButtons = [1, 2].map((id) =>
+    document.getElementById(`level${id}-button`));
   const statusEl = document.getElementById("race-status");
   const fallbackEl = document.getElementById("webgl-fallback");
   const params = new URLSearchParams(location.search);
@@ -49,9 +52,21 @@
   // unchanged; multiplayer never enables bridges (race.js forces
   // them off in a room even if asked).
   const bridgeEnabled = params.has("bridge");
-  const raceOptions = () => ({
-    linkedSwitches: gatesEnabled, periodicBridges: bridgeEnabled,
-  });
+  // Warm-up levels 1-2 (#54): configuration in levels.js, physics
+  // in race.js, drawing through the existing renderer entry point
+  // (snail styling is not redefined here).  ?level=1|2 enters a
+  // level directly (demo/screenshot entry, like ?gates); the menu
+  // buttons respect the unlock progress -- level 2 opens after
+  // level 1 is finished, and the finish is saved on this device.
+  const Levels = window.TurboLevels;
+  let levelProgress = Levels ? Levels.loadProgress() : { completed: [], unlocked: 1 };
+  const levelParam = Levels && !gatesEnabled && !bridgeEnabled
+    ? Levels.levelById(params.get("level")) : null;
+  const raceOptions = () => levelParam
+    ? { level: levelParam.id }
+    : { linkedSwitches: gatesEnabled, periodicBridges: bridgeEnabled };
+  const currentRaceOptions = () => state.level
+    ? { level: state.level.id } : raceOptions();
   let state = R.createRace(raceOptions());
   let clock = 0;
   let renderer3d = null;
@@ -106,27 +121,69 @@
     statusEl.textContent = "真 3D 画面未能启动，请换用支持 WebGL 的浏览器或刷新重试";
   }
 
+  /* The renderer draws one track; a level race carries its own,
+   * so it gets a facade with that track's geometry, one scenery
+   * theme and the level's gate configs (no periodic bridges).
+   * The formal track facade is the race module itself. */
+  function raceFacadeForState() {
+    if (!state.level) return R;
+    const track = state.track;
+    const zone = window.TurboTrack3D.SCENERY_ZONES
+      .find((item) => item.id === state.level.scene);
+    const level = Levels.levelById(state.level.id);
+    return {
+      ...R,
+      SEGMENTS: track.segments,
+      TRACK: track,
+      TRACK_LENGTH: track.segments.length * R.SEGMENT_LENGTH,
+      FINISH_Z: track.finishZ,
+      SAFE_POINTS: track.safePoints,
+      DANGER_ZONES: track.dangerZones,
+      NARROW_ZONES: track.narrowZones,
+      SCENERY_ZONES: [{ ...zone, start: 0, end: track.segments.length }],
+      GATE_CONFIGS: level ? level.gates : [],
+      BRIDGE_CONFIGS: [],
+    };
+  }
+  let rendererModule = null;
+  let rendererTrackKey = null;
+  function createRendererForState() {
+    if (renderer3d && renderer3d.dispose) renderer3d.dispose();
+    renderer3d = rendererModule.createRenderer({
+      canvas,
+      race: raceFacadeForState(),
+      track3d: window.TurboTrack3D,
+      qualityMode,
+      onContextLost: showWebglFallback,
+      onContextRestored: () => {
+        rendererFailed = false;
+        document.body.classList.remove("webgl-unavailable");
+        if (fallbackEl) fallbackEl.hidden = true;
+        render(0);
+      },
+    });
+    rendererTrackKey = state.level ? `level-${state.level.id}` : "formal";
+    rendererFailed = false;
+    renderer3d.resize(W, H);
+  }
+  /* Switching between the formal track and a level (menu, next
+   * level, leaving a room) rebuilds the track meshes for the
+   * state actually being raced; snail models are recreated by
+   * the renderer's own entry point, styling untouched. */
+  function ensureRendererForState() {
+    if (!rendererModule || params.get("webgl") === "off") return;
+    const key = state.level ? `level-${state.level.id}` : "formal";
+    if (key !== rendererTrackKey) createRendererForState();
+  }
+
   async function loadRenderer() {
     if (params.get("webgl") === "off") {
       showWebglFallback();
       return;
     }
     try {
-      const module = await import("./renderer3d.js");
-      renderer3d = module.createRenderer({
-        canvas,
-        race: R,
-        track3d: window.TurboTrack3D,
-        qualityMode,
-        onContextLost: showWebglFallback,
-        onContextRestored: () => {
-          rendererFailed = false;
-          document.body.classList.remove("webgl-unavailable");
-          if (fallbackEl) fallbackEl.hidden = true;
-          render(0);
-        },
-      });
-      renderer3d.resize(W, H);
+      rendererModule = await import("./renderer3d.js");
+      createRendererForState();
       renderer3d.render(state, clock, 0);
     } catch (error) {
       console.error("Turbo 3D renderer failed to start", error);
@@ -233,7 +290,9 @@
     drawDanger();
 
     const pad = clamp(W * 0.025, 12, 30);
-    const progress = clamp((state.position - 1600) / (R.FINISH_Z - 1600), 0, 1);
+    const big = clamp(Math.min(W, H) * 0.085, 34, 68);
+    const startZ = R.startZOf(state), finishZ = R.finishZOf(state);
+    const progress = clamp((state.position - startZ) / (finishZ - startZ), 0, 1);
     const railW = Math.min(W * 0.52, 560);
     const railX = W / 2 - railW / 2;
     const railY = pad + 6;
@@ -242,7 +301,7 @@
     roundRect(railX, railY - 3, railW * progress, 6, 3, "#3dff9a");
     for (const rival of state.rivals) {
       circle(
-        railX + railW * clamp((rival.position - 1600) / (R.FINISH_Z - 1600), 0, 1),
+        railX + railW * clamp((rival.position - startZ) / (finishZ - startZ), 0, 1),
         railY, 5, rival.color || "#3b82c4",
       );
     }
@@ -252,8 +311,17 @@
     ctx.beginPath();
     ctx.arc(railX + railW * progress, railY, 7.5, 0, Math.PI * 2);
     ctx.stroke();
+    if (state.level) {
+      const label = `${state.level.name} · 压力 ${state.level.pressure}/5`;
+      const size = clamp(big * 0.32, 12, 17);
+      ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const w = ctx.measureText(label).width + 30;
+      const pillY = pad + 24 + big * 0.78;
+      roundRect(W / 2 - w / 2, pillY, w, size * 1.7, size * 0.85,
+        "rgba(8,30,20,.5)");
+      text(label, W / 2, pillY + size * 0.85, size, "#ffffff", "center", 800);
+    }
 
-    const big = clamp(Math.min(W, H) * 0.085, 34, 68);
     roundRect(pad - 8, pad + 14, big * 1.75, big * 1.42, 16, "rgba(8,30,20,.52)");
     roundRect(W - pad - big * 1.62, pad + 14, big * 1.7, big * 1.42, 16, "rgba(8,30,20,.52)");
     roundRect(W / 2 - big * 1.05, pad + 18, big * 2.1, big * 0.78, 14, "rgba(8,30,20,.52)");
@@ -299,10 +367,15 @@
     const bridgeNotice = state.periodicBridges
       && state.periodicBridges.noticeSeconds > 0
       ? state.periodicBridges.notice : "";
+    const inTeachingZone = state.level && state.level.formalStartSegment
+      && Math.floor(state.position / R.SEGMENT_LENGTH)
+        < state.level.formalStartSegment;
     const note = state.phase !== "running" ? ""
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
+      : state.retryNoticeSeconds > 0 ? "已回到安全点，就近重试，继续！"
       : bridgeNotice ? bridgeNotice
       : gateNotice ? gateNotice
+      : inTeachingZone ? "教学区：压过触发板，看清一开一关，再走开着的门"
       : state.surface === "bridge-low" ? "桥下慢速带：慢速通过，或桥头刹车等桥升起"
       : state.surface === "bridge-rising" ? "升降桥上升中，出口坡度减速"
       : state.surface === "bridge-warning" ? "升降桥预警：即将降下"
@@ -318,7 +391,8 @@
       const noteSize = Math.min(
         clamp(Math.min(W, H) * (alarming ? 0.05 : 0.045), 18, alarming ? 38 : 34),
         (W - 28) / Math.max(1, note.length));
-      text(note, W / 2, H * (state.multiplayer ? 0.25 : 0.17), noteSize,
+      text(note, W / 2,
+        H * (state.multiplayer ? 0.25 : state.level ? 0.215 : 0.17), noteSize,
         alarming || state.surface === "grass" ? "#ffd166" : "#3dff9a", "center", 900);
     }
 
@@ -331,7 +405,7 @@
         : `▼ 被超过了 · 第 ${R.racePosition(state)} 名`;
       ctx.save();
       ctx.globalAlpha = clamp(state.rankNoticeSeconds / 0.45, 0, 1);
-      text(label, W / 2, H * 0.245,
+      text(label, W / 2, H * (state.level ? 0.275 : 0.245),
         clamp(Math.min(W, H) * 0.055, 22, 44),
         gained ? "#3dff9a" : "#ffd166", "center", 900);
       ctx.restore();
@@ -429,9 +503,32 @@
 
   /* ---------------- overlays ---------------- */
   let shownPhase = "";
+  function syncLevelButtons() {
+    levelButtons.forEach((button, index) => {
+      if (!button || !Levels) return;
+      const level = Levels.LEVELS[index];
+      const unlocked = Levels.isUnlocked(levelProgress, level.id);
+      const done = levelProgress.completed.includes(level.id);
+      button.disabled = !unlocked;
+      button.textContent = unlocked
+        ? `${level.name}${done ? " · 已通关" : ""}`
+        : `${level.name} · 先通关第1关解锁`;
+    });
+  }
+  function startLevel(id) {
+    if (!Levels || !Levels.isUnlocked(levelProgress, id)) return false;
+    begin();
+    state = R.startRace(R.createRace({ level: id }));
+    shownPhase = "";
+    statusEl.textContent = `${state.level.name}，倒计时`;
+    return true;
+  }
+
   function syncOverlay() {
-    if (state.phase === shownPhase) return;
-    shownPhase = state.phase;
+    const shownKey = `${state.phase}:${state.level ? state.level.id : 0}`
+      + `:${state.multiplayer ? "room" : "solo"}`;
+    if (shownKey === shownPhase) return;
+    shownPhase = shownKey;
     // Finished or back in the lobby: tension audio stops at once.
     if (dangerAudio && (state.phase === "ready" || state.phase === "finished")) {
       dangerAudio.stop();
@@ -440,10 +537,29 @@
     hint.style.display = state.phase === "running" ? "" : "none";
     hint.textContent = state.multiplayer
       ? "← / → 或 A / D 转向 · 空格漂移/刹车"
-      : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
+      : state.level
+        ? "← / → 或 A / D 转向 · 空格漂移/刹车 · R 就近重试（回安全点） · Q 画质"
+        : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
+    syncLevelButtons();
     if (state.phase === "ready" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "在房间大厅等待开始";
+    } else if (state.phase === "ready" && state.level) {
+      overlay.hidden = false;
+      overlayCard.innerHTML = `
+        <p class="kicker">${state.level.sceneLabel} · 压力 ${state.level.pressure}/5</p>
+        <h1>${state.level.name}</h1>
+        <p class="lead">${state.level.intro}</p>
+        <div class="keys">
+          <span><b>← →</b> 或 <b>A D</b> 转向</span>
+          <span><b>空格</b> 漂移/刹车</span>
+          <span><b>R</b> 就近重试（回安全点）</span>
+        </div>`;
+      startButton.textContent = `开始${state.level.name.split(" · ")[0]}`;
+      startButton.hidden = false;
+      nextLevelButton.hidden = true;
+      restartButton.hidden = true;
+      statusEl.textContent = `${state.level.name}，准备好后开始`;
     } else if (state.phase === "ready") {
       overlay.hidden = false;
       overlayCard.innerHTML = `
@@ -456,7 +572,9 @@
           <span>手机按屏幕左/右，另有漂移按钮</span>
         </div>
         <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>`;
+      startButton.textContent = "单机开始";
       startButton.hidden = false;
+      nextLevelButton.hidden = true;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
     } else if (state.phase === "finished" && state.multiplayer) {
@@ -464,18 +582,36 @@
       statusEl.textContent = "正式名次以服务器结算为准";
     } else if (state.phase === "finished") {
       overlay.hidden = false;
+      if (state.level && Levels) {
+        // Finishing a level unlocks the next one (#54) and the
+        // record persists on this device.
+        levelProgress = Levels.saveProgress(
+          Levels.completeLevel(levelProgress, state.level.id));
+        syncLevelButtons();
+      }
       const place = state.finishPosition || R.racePosition(state);
       const medal = ["冠军！花园里最快的蜗牛", "第二名，就差一个弯", "第三名，站上花盆领奖台"][place - 1]
         || `第 ${place} 名完赛`;
+      const gateFlips = state.gateFlipsTotal
+        || (state.linkedSwitches
+          ? state.linkedSwitches.groups.reduce((sum, g) => sum + g.flips, 0) : 0);
       overlayCard.innerHTML = `
-        <p class="kicker">到达终点</p>
+        <p class="kicker">${state.level ? `${state.level.name} · 通关` : "到达终点"}</p>
         <h1 class="result">${medal}</h1>
         <p class="big-time">${fmt(state.elapsedMs)} 秒</p>
         <div class="keys">
-          <span>绿色加速箭头 <b>${state.boostsHit.length} / 4</b></span>
-          <span>木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>
+          <span>绿色加速箭头 <b>${state.boostsHit.length} / ${state.track.boostPads.length}</b></span>
+          ${state.track.dangerZones.some((zone) => zone.id === "bridge")
+            ? `<span>木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>` : ""}
+          ${state.linkedSwitches
+            ? `<span>联动分流门触发 <b>${gateFlips} 次</b></span>` : ""}
         </div>`;
       startButton.hidden = true;
+      const nextLevel = state.level && Levels
+        ? Levels.levelById(state.level.id + 1) : null;
+      nextLevelButton.hidden = !nextLevel;
+      if (nextLevel) nextLevelButton.textContent = `进入${nextLevel.name}`;
+      restartButton.textContent = state.level ? "重玩本关" : "重新开始";
       restartButton.hidden = false;
       statusEl.textContent = `到达终点，用时 ${fmt(state.elapsedMs)} 秒`;
     } else {
@@ -524,6 +660,7 @@
     }
   }
   function render(dt = 0) {
+    ensureRendererForState();
     dangerVisual = dangerTracker.update(state, R, dt, {
       reducedMotion: params.has("reduced")
         || Thrill.visualParamsFor(thrill).reducedMotion,
@@ -615,7 +752,13 @@
   syncThrillUi();
 
   startButton.addEventListener("click", () => { begin(); state = R.startRace(state); });
-  restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace(raceOptions())); });
+  restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace(currentRaceOptions())); });
+  nextLevelButton.addEventListener("click", () => {
+    if (state.level) startLevel(state.level.id + 1);
+  });
+  levelButtons.forEach((button, index) => {
+    if (button) button.addEventListener("click", () => startLevel(index + 1));
+  });
 
   const keys = { ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right",
     d: "right", D: "right", " ": "drift" };
@@ -625,7 +768,15 @@
       event.preventDefault(); begin(); state = R.startRace(state); return;
     }
     if (!state.multiplayer && (event.key === "r" || event.key === "R")) {
-      begin(); state = R.startRace(R.restartRace(raceOptions())); return;
+      // In a level, R is the nearby retry: back to this level's
+      // last safe point, never replaying the previous level.
+      if (state.level && state.phase === "running") {
+        state = R.retryFromSafePoint(state);
+        statusEl.textContent = "已回到安全点，就近重试";
+      } else {
+        begin(); state = R.startRace(R.restartRace(currentRaceOptions()));
+      }
+      return;
     }
     if (event.key === "q" || event.key === "Q") {
       const next = qualityModes[(qualityModes.indexOf(qualityMode) + 1) % qualityModes.length];
@@ -682,7 +833,7 @@
       respawnNoticeSeconds: params.has("notice") ? 2 : 0,
       guardZoneId: params.has("notice") ? "bridge" : null,
       countdown: Number(params.get("countdown") || 2.4) };
-    state.surface = R.surfaceAt(state.position, state.playerX);
+    state.surface = R.surfaceAt(state.position, state.playerX, state.track);
     // ?gates&open=right,left poses each group's open side for a
     // still screenshot; live driving flips them via the plates.
     if (state.linkedSwitches && params.get("open")) {
@@ -747,6 +898,11 @@
     get state() { return state; },
     set state(value) { state = value; shownPhase = ""; },
     begin,
+    startLevel,
+    levelProgress: () => ({
+      completed: [...levelProgress.completed],
+      unlocked: levelProgress.unlocked,
+    }),
     get rendererReady() { return Boolean(renderer3d && !rendererFailed); },
     get rendererFailed() { return rendererFailed; },
     rendererStats: () => renderer3d ? renderer3d.stats() : null,

@@ -533,7 +533,7 @@ function buildEnvironmentZones(world, race, track3d) {
     setInstanceTransform(mesh, i, p, { x: 1, y: 0.82, z: 1 }, -p.heading);
   }, { castShadow: true, name: "tunnel-arch" });
   const tunnelWalls = [];
-  for (let segment = 892; segment <= 1004; segment += 4) {
+  for (let segment = 892; segment <= 1004 && segment < race.SEGMENTS.length; segment += 4) {
     for (const offset of [-1.48, 1.48]) tunnelWalls.push({ segment, offset, scale: 1, variant: segment % 3, zone: "tunnel-festival" });
   }
   chunkedInstanced(group, tunnelWalls, buildingGeometry, tunnelMaterial, (mesh, i, item) => {
@@ -632,7 +632,7 @@ function buildScenery(world, race, track3d) {
   const group = new THREE.Group();
   const sprites = [];
   race.SEGMENTS.forEach((segment) => {
-    const zone = track3d.zoneAt(segment.index).id;
+    const zone = track3d.zoneAt(segment.index, race.SCENERY_ZONES).id;
     segment.sprites.forEach((sprite) => {
       if (sprite.kind === "sign") sprites.push({ segment, sprite });
       else if ((zone === "mountain" || zone === "tunnel-festival")
@@ -786,7 +786,7 @@ function buildTrackMeshes(world, race, track3d) {
     color: 0x8a6f52, roughness: 1, flatShading: true, side: THREE.DoubleSide,
   });
   const chunkRows = 64;
-  for (const zone of track3d.SCENERY_ZONES) {
+  for (const zone of race.SCENERY_ZONES || track3d.SCENERY_ZONES) {
     const terrainMaterial = new THREE.MeshStandardMaterial({ map: groundTexture(zone), roughness: 1 });
     const shoulderMaterial = new THREE.MeshStandardMaterial({ color: zone.shoulder, roughness: 0.96 });
     const offsets = zone.id === "coast" ? [-2.35, -1.3, 1.3, 2.35]
@@ -856,7 +856,9 @@ function buildTrackMeshes(world, race, track3d) {
 
   // Coast water sits below the bridge deck on both sides.  It is scenery
   // only: the shortcut bridge and road physics remain exactly as in #20.
-  const coast = track3d.SCENERY_ZONES.find((zone) => zone.id === "coast");
+  const coast = (race.SCENERY_ZONES || track3d.SCENERY_ZONES)
+    .find((zone) => zone.id === "coast");
+  if (coast) {
   const waterMaterial = new THREE.MeshStandardMaterial({
     color: 0x2e8fb8, roughness: 0.32, metalness: 0.05, transparent: true, opacity: 0.88,
   });
@@ -882,6 +884,7 @@ function buildTrackMeshes(world, race, track3d) {
       const point = world.pointAt(item.segment * race.SEGMENT_LENGTH, item.offset, -3.4);
       setInstance(mesh, i, point, 1, item.segment);
     }, { name: "bridge-pier" });
+  }
 
   const boostMaterial = new THREE.MeshBasicMaterial({
     map: boostTexture(), transparent: true, opacity: 0.92, depthWrite: false,
@@ -999,7 +1002,8 @@ function buildLinkedGates(world, race) {
   group.name = "linked-gates";
   group.visible = false;
   const doors = [];
-  const configs = race.LinkedSwitch ? race.LinkedSwitch.VALIDATION_GATES : [];
+  const configs = race.GATE_CONFIGS
+    || (race.LinkedSwitch ? race.LinkedSwitch.VALIDATION_GATES : []);
   for (const config of configs) {
     const color = new THREE.Color(config.color);
     const frameMaterial = new THREE.MeshStandardMaterial({
@@ -1137,8 +1141,8 @@ function buildPeriodicBridges(world, race) {
   group.name = "periodic-bridges";
   group.visible = false;
   const items = [];
-  const configs = race.PeriodicBridge
-    ? race.PeriodicBridge.VALIDATION_BRIDGES : [];
+  const configs = race.BRIDGE_CONFIGS
+    || (race.PeriodicBridge ? race.PeriodicBridge.VALIDATION_BRIDGES : []);
   for (const config of configs) {
     const color = new THREE.Color(config.color);
     const deck = new THREE.Group();
@@ -1740,10 +1744,24 @@ export function createRenderer({
     renderer.render(scene, camera);
   }
 
+  function dispose() {
+    scene.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+      const materials = Array.isArray(object.material)
+        ? object.material : object.material ? [object.material] : [];
+      for (const material of materials) {
+        if (material.map) material.map.dispose();
+        material.dispose();
+      }
+    });
+    renderer.dispose();
+  }
+
   return {
     render,
     resize,
     setQualityMode,
+    dispose,
     world,
     stats: () => {
       let nanGeometries = 0;
@@ -1771,7 +1789,7 @@ export function createRenderer({
         drawCalls: renderer.info.render.calls,
         sceneryPlacements: track.sceneryPlan.length,
         sceneryKinds: [...new Set(track.sceneryPlan.map((item) => item.kind))],
-        currentZone: lastState ? track3d.zoneAt(Math.floor(lastState.position / race.SEGMENT_LENGTH)).id : null,
+        currentZone: lastState ? track3d.zoneAt(Math.floor(lastState.position / race.SEGMENT_LENGTH), race.SCENERY_ZONES).id : null,
         instancedMeshes,
         instancedInstances,
         triangles: renderer.info.render.triangles,

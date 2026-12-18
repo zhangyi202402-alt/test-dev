@@ -312,3 +312,23 @@ body.no-race-controls #controls, body.no-race-controls #hint { display: none; }
   #thrill-panel { padding: 15px; }
   .thrill-choices { max-width: 220px; }
 }
+
+/* Warm-up levels (#54): level entry under the main actions. */
+.level-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; position: relative; z-index: 2; }
+.level-actions button {
+  border: 2px solid rgba(255,255,255,.75); border-radius: 999px;
+  background: rgba(8, 30, 20, .5); color: #fff; font: inherit;
+  font-weight: 800; font-size: 15px; padding: 10px 20px; cursor: pointer;
+}
+.level-actions button:disabled { opacity: .45; cursor: not-allowed; }
+
+@media (max-width: 760px) {
+  /* Keep the level entry buttons above the room panel on phones. */
+  #overlay { gap: 10px; }
+  #overlay h1 { font-size: 54px; }
+  #overlay .tip { display: none; }
+  #overlay .lead { font-size: 14px; margin-top: 8px; }
+  #overlay .keys { margin-top: 10px; }
+  #overlay .keys span { padding: 6px 10px; font-size: 12px; }
+  .level-actions button { font-size: 13px; padding: 8px 14px; }
+}

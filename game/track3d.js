@@ -126,10 +126,14 @@
     { id: "tunnel-festival", label: "隧道与终点看台", start: 885, end: 1155, ground: "#6d8f57", shoulder: "#776a55" },
   ];
 
-  function zoneAt(segment) {
-    const index = clamp(Math.floor(segment), 0, SCENERY_ZONES[SCENERY_ZONES.length - 1].end - 1);
-    return SCENERY_ZONES.find((zone) => index >= zone.start && index < zone.end)
-      || SCENERY_ZONES[SCENERY_ZONES.length - 1];
+  /* A level track (#54) is one scenery theme end to end, so the
+   * renderer passes its single-zone list; the formal track uses
+   * the five zones above, unchanged. */
+  function zoneAt(segment, zones) {
+    const list = zones && zones.length ? zones : SCENERY_ZONES;
+    const index = clamp(Math.floor(segment), 0, list[list.length - 1].end - 1);
+    return list.find((zone) => index >= zone.start && index < zone.end)
+      || list[list.length - 1];
   }
 
   function createSceneryPlan(race) {
@@ -161,7 +165,7 @@
         offset: kind === "tunnel-arch" ? 0 : clearOffset(segment, offset),
         scale,
         variant,
-        zone: zoneAt(segment).id,
+        zone: zoneAt(segment, race.SCENERY_ZONES).id,
       });
     };
     const side = (segment, salt = 0) => ((segment + salt) % 2 === 0 ? -1 : 1);
@@ -169,7 +173,7 @@
     for (let segment = 0; segment < race.SEGMENTS.length; segment++) {
       // #27: nothing stands on the cliff face beside a narrow stretch.
       if (race.SEGMENTS[segment].narrowAmount > 0.5) continue;
-      const zone = zoneAt(segment).id;
+      const zone = zoneAt(segment, race.SCENERY_ZONES).id;
       const jitter = rand();
       if (zone === "mountain") {
         if (segment % 3 === 0) add("pine", segment, side(segment) * (1.65 + jitter * 1.5), 0.9 + jitter * 0.8, segment % 3);
@@ -239,7 +243,7 @@
       dangerSigns,
       narrowSigns,
       boostPads: race.TRACK.boostPads.map((pad) => pad.at),
-      shortcutEntry: race.TRACK.marks.shortcutEntry,
+      shortcutEntry: race.TRACK.marks.shortcutEntry ?? null,
       finish: race.TRACK.finishIndex,
     };
   }
