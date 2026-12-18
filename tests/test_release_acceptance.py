@@ -101,7 +101,8 @@ class AcceptanceScriptTests(unittest.TestCase):
         script = f"""
 import assert from 'node:assert/strict';
 import {{ parseArgs, leaderboardEntries, missingScores, STAGES,
-          DEFAULT_BASE_URL, AcceptanceError }} from {json.dumps(uri)};
+          DEFAULT_BASE_URL, AcceptanceError,
+          assertStaticHeaders }} from {json.dumps(uri)};
 {body}
 """
         result = subprocess.run(
@@ -166,6 +167,34 @@ assert.deepEqual(missingScores(
 assert.deepEqual(missingScores(
   leaderboardEntries([{...entry, date: ''}]), results),
   ['验收甲abc', '验收乙abc'], 'the date is part of the contract');
+""")
+
+    def test_static_content_type_and_attachment_guard(self):
+        self.run_js("""
+const headers = (type, disposition) => new Headers(
+  disposition ? {'content-type': type,
+                 'content-disposition': disposition}
+              : {'content-type': type});
+// Correct types pass, charset parameters included.
+assertStaticHeaders('/', headers('text/html; charset=utf-8'));
+assertStaticHeaders('/styles.css', headers('text/css'));
+assertStaticHeaders('/app.js', headers('application/javascript'));
+assertStaticHeaders('/app.js', headers('text/javascript; charset=utf-8'));
+assertStaticHeaders('/favicon.svg', headers('image/svg+xml'));
+// A download-triggering type fails the static stage and names the file.
+for (const [path, type] of [['/', 'application/octet-stream'],
+                            ['/styles.css', 'text/plain'],
+                            ['/app.js', 'application/octet-stream'],
+                            ['/favicon.svg', 'application/octet-stream']]) {
+  assert.throws(() => assertStaticHeaders(path, headers(type)),
+    (e) => e instanceof AcceptanceError && e.stage === 'static'
+           && e.message.includes(path), path);
+}
+// Attachment disposition fails even with the right type.
+assert.throws(
+  () => assertStaticHeaders('/app.js',
+    headers('text/javascript', 'attachment; filename="app.js"')),
+  (e) => e.stage === 'static' && e.message.includes('/app.js'));
 """)
 
     def test_cli_help_and_failure_exit_codes(self):
