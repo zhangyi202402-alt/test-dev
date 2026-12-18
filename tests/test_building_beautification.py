@@ -30,11 +30,11 @@ class BuildingBeautificationTests(unittest.TestCase):
                           self.doc, re.MULTILINE)
         self.assertEqual(49, len(rows))
         self.assertTrue(all(mark == "x" for _, mark in rows), rows)
-        # Menus/buttons untouched by #44.
+        # #45 later ticked menus/buttons too (#46: 117/117).
         others = re.findall(r"^\| ([MU]\d\d) \|.*\| - \[(.)\] \|$",
                             self.doc, re.MULTILINE)
         self.assertEqual(49, len(others))
-        self.assertTrue(all(mark == " " for _, mark in others))
+        self.assertTrue(all(mark == "x" for _, mark in others))
 
     def test_material_rules_from_issue41(self):
         # Toon 4-step only for flat boards; clearcoat physical only
