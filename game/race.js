@@ -13,6 +13,12 @@
       && globalThis.TurboLinkedSwitch)
     || (typeof require === "function" ? require("./linked-switch.js") : null);
 
+  /* Periodic lifting bridges (#53): pure rule in periodic-bridge.js,
+   * same optional pattern as the linked gates above. */
+  const PeriodicBridge = (typeof globalThis !== "undefined"
+      && globalThis.TurboPeriodicBridge)
+    || (typeof require === "function" ? require("./periodic-bridge.js") : null);
+
   /*
    * Shared race model for desktop and mobile.
    *
@@ -530,6 +536,14 @@
         ? LinkedSwitch.createLinkedSwitches(
             Array.isArray(options.linkedSwitches) ? options.linkedSwitches : undefined)
         : null,
+      // Periodic lifting bridges (#53), same boundary: only when
+      // configured (the ?bridge validation scene), never in a room,
+      // so server validation, results and the leaderboard are
+      // unchanged.  Multiplayer forcing off is locked by tests.
+      periodicBridges: !options.multiplayer && options.periodicBridges && PeriodicBridge
+        ? PeriodicBridge.createPeriodicBridges(
+            Array.isArray(options.periodicBridges) ? options.periodicBridges : undefined)
+        : null,
       // Same-race snails arrive from the room server, never from local AI.
       rivals: options.multiplayer ? []
         : RIVAL_DEFS.map((d) => ({ ...d, position: d.grid, x: d.lane, speed: 0, finishedMs: null })),
@@ -711,6 +725,30 @@
       }
     }
 
+    /* Periodic lifting bridges (#53), validation scene only: the
+     * cycle advances on pure time; a dropped deck turns its zone
+     * into the slow sand strip (grass pace, brake-and-wait is the
+     * alternative), a rising deck is a partial slope, and a flush
+     * deck is ordinary fast road.  The snail rides the deck up and
+     * down (renderer lift) -- this rule never drops or traps it. */
+    let periodicBridges = state.periodicBridges || null;
+    let bridgeSurface = null;
+    if (periodicBridges && PeriodicBridge) {
+      periodicBridges = PeriodicBridge.stepPeriodicBridges(
+        periodicBridges, dt, position).state;
+      const effect = PeriodicBridge.bridgeEffectAt(periodicBridges, position, playerX);
+      if (effect) {
+        bridgeSurface = effect.surface;
+        if (effect.slow) {
+          const cap = OFFROAD_SPEED
+            + (MAX_SPEED - OFFROAD_SPEED) * effect.speedCapFactor;
+          // Sand-strip drag: strong decel towards the cap, like
+          // grass, never a wall and never a sudden stop.
+          if (speed > cap) speed = Math.max(cap, speed - 14000 * dt);
+        }
+      }
+    }
+
     /* Boost pads have to be driven over, in their lane */
     const boostsHit = [...state.boostsHit];
     const landed = segmentAt(position);
@@ -741,8 +779,9 @@
       ...state,
       position, playerX, speed, elapsedMs, boostSeconds, boostsHit, rivals,
       drifting: wantDrift, driftCharge, steer: steering,
-      surface: gateSurface || surface,
+      surface: bridgeSurface || gateSurface || surface,
       linkedSwitches,
+      periodicBridges,
       shortcutUsed: state.shortcutUsed || surface === "shortcut",
       phase: finished ? "finished" : "running",
       safePointId: safePoint.id,
@@ -792,6 +831,10 @@
       // to their configured initial side (#52 design table).
       if (next.linkedSwitches && LinkedSwitch)
         next.linkedSwitches = LinkedSwitch.resetLinkedSwitches(next.linkedSwitches);
+      // Falling back also resets the bridge cycle to high/passable
+      // (#53 design table), so the retry sees the open state first.
+      if (next.periodicBridges && PeriodicBridge)
+        next.periodicBridges = PeriodicBridge.resetPeriodicBridges(next.periodicBridges);
       if (!state.multiplayer) {
         const rankAfterFall = racePosition(next);
         if (rankAfterFall !== next.rank) {
@@ -816,6 +859,6 @@
     createRace, startRace, restartRace, stepRace,
     racePosition, rivalGaps, RIVAL_DEFS, RIVAL_TUNING, RANK_NOTICE_SECONDS,
     resolveRivalTuning, rubberBandFactor, rivalTargetSpeed, stepRival,
-    clamp, lerp, LinkedSwitch,
+    clamp, lerp, LinkedSwitch, PeriodicBridge,
   };
 });

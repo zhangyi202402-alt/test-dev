@@ -60,8 +60,10 @@ class GamePageTests(unittest.TestCase):
 
     def test_scope_and_original_art(self):
         # #29/#30/#31 add danger, danger-audio and thrill-settings;
-        # #52 adds linked-switch (loaded before race.js).
-        self.assertEqual(["linked-switch.js", "race.js", "danger.js", "danger-audio.js",
+        # #52 adds linked-switch, #53 periodic-bridge (both loaded
+        # before race.js).
+        self.assertEqual(["linked-switch.js", "periodic-bridge.js", "race.js",
+                          "danger.js", "danger-audio.js",
                           "thrill-settings.js", "track3d.js", "app.js",
                           "multiplayer.js"],
                          [x.get("src") for x in self.tags("script")])
