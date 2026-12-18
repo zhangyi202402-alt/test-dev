@@ -1089,7 +1089,12 @@ function buildEnvironmentZones(world, race, track3d) {
       setInstance(mesh, i, p, 1, item.segment);
     }, { name: "tunnel-keystone" });
   const tunnelWalls = [];
-  for (let segment = 892; segment <= 1004 && segment < race.SEGMENTS.length; segment += 4) {
+  // Only the formal track's tunnel zone gets tunnel walls; long
+  // level tracks (level 2 city, 1900 segments) must not inherit
+  // them at segments 892-1004.
+  const hasTunnelZone = (race.SCENERY_ZONES || [])
+    .some((zone) => zone.id === "tunnel-festival");
+  for (let segment = 892; hasTunnelZone && segment <= 1004 && segment < race.SEGMENTS.length; segment += 4) {
     for (const offset of [-1.48, 1.48]) tunnelWalls.push({ segment, offset, scale: 1, variant: segment % 3, zone: "tunnel-festival" });
   }
   chunkedInstanced(group, tunnelWalls, buildingGeometry, tunnelMaterial, (mesh, i, item) => {
@@ -1115,7 +1120,8 @@ function buildGuardrails(world, race) {
     for (const side of [-1, 1]) {
       const seg = race.SEGMENTS[segment];
       if (side > 0 && seg.shortcut) continue;
-      if (segment >= 892 && segment <= 1004) continue; // tunnel walls instead
+      if (segment >= 892 && segment <= 1004
+        && (race.SCENERY_ZONES || []).some((z) => z.id === "tunnel-festival")) continue; // tunnel walls instead
       const narrow = seg.narrowAmount > 0.25;
       const offset = side * (narrow ? seg.roadHalfWidth + 0.14 : 1.24);
       const item = { segment, offset, scale: 1, variant: Math.floor(segment / 4) % 2, zone: "" };

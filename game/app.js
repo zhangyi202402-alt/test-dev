@@ -265,7 +265,10 @@
     if (!rendererModule || params.get("webgl") === "off") return;
     const key = currentLevelNumber()
       ? `level-${currentLevelNumber()}` : "formal";
-    if (key !== rendererTrackKey) createRendererForState();
+    if (key !== rendererTrackKey) {
+      rendererTrackKey = key;
+      createRendererForState();
+    }
   }
 
   async function loadRenderer() {
@@ -789,6 +792,26 @@
     restartButton.textContent = "重玩本关";
     return next;
   }
+  /* Formal-track finish (single or multiplayer) also unlocks
+   * level 2: the formal course is longer and harder than level 1,
+   * so finishing it must never leave level 2 locked (2026-12-18
+   * user report: finished, still could not enter level 2). */
+  function recordFormalFinish() {
+    if (!Campaign) return null;
+    if (!levelProgress.completed.includes(1)) {
+      levelProgress = Campaign.saveProgress(
+        Campaign.completeLevel(levelProgress, 1));
+      if (Levels) {
+        Levels.saveProgress(Levels.completeLevel(
+          Levels.loadProgress(), 1));
+      }
+    }
+    syncLevelButtons();
+    const next = Campaign.nextAfter(1);
+    nextLevelButton.hidden = !next;
+    if (next) nextLevelButton.textContent = next.label;
+    return next;
+  }
 
   function syncOverlay() {
     const shownKey = `${state.phase}:${currentLevelNumber() || 0}`
@@ -909,12 +932,13 @@
         </div>
         <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>
         <p class="tip">五关按顺序解锁：通关一关开启下一关；也可独立进入 <a href="?level=3">第3关 · 岔路选择</a> · <a href="?level=4">第4关 · 周期变化</a> · <a href="?level=5">第5关 · 三段综合</a></p>`;
-      startButton.textContent = "单机正式赛道（不解锁关卡）";
+      startButton.textContent = "单机正式赛道（完赛解锁第2关）";
       startButton.hidden = false;
       nextLevelButton.hidden = true;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
     } else if (state.phase === "finished" && state.multiplayer) {
+      recordFormalFinish();
       overlay.hidden = true;
       statusEl.textContent = "正式名次以服务器结算为准";
     } else if (state.phase === "finished" && state.level5) {
@@ -982,6 +1006,7 @@
     } else if (state.phase === "finished") {
       overlay.hidden = false;
       if (state.level) recordLevelFinish(state.level.id);
+      else recordFormalFinish();
       const place = state.finishPosition || R.racePosition(state);
       const medal = ["冠军！花园里最快的蜗牛", "第二名，就差一个弯", "第三名，站上花盆领奖台"][place - 1]
         || `第 ${place} 名完赛`;
@@ -1001,12 +1026,9 @@
         </div>
         ${state.level
           ? `<p class="finish-note">已通关${state.level.name}，下一关已解锁，点下方按钮进入。</p>`
-          : `<p class="finish-note">这是单机正式赛道，不解锁关卡。想解锁第2关：回菜单点「第1关 · 山地热身」并通关。</p>`}`;
+          : `<p class="finish-note">正式赛道完赛，第2关已解锁，点下方按钮进入。</p>`}`;
       startButton.hidden = true;
-      if (!state.level) {
-        nextLevelButton.hidden = true;
-        restartButton.textContent = "重新开始";
-      }
+      if (!state.level) restartButton.textContent = "重新开始";
       restartButton.hidden = false;
       statusEl.textContent = `到达终点，用时 ${fmt(state.elapsedMs)} 秒`;
     } else {
@@ -1087,7 +1109,17 @@
       lastFalls = state.falls || 0;
       if (lastFalls) statusEl.textContent = "掉下去了，已回到安全点继续比赛";
     }
-    render(dt);
+    try {
+      render(dt);
+    } catch (error) {
+      // A renderer build/render error must never freeze the game
+      // on the finish card: fall back and keep the loop alive so
+      // buttons and physics keep working.
+      console.error("Turbo render failed", error);
+      rendererFailed = true;
+      showWebglFallback();
+      try { syncOverlay(); } catch (ignored) { /* keep looping */ }
+    }
     requestAnimationFrame(frame);
   }
 
@@ -1156,7 +1188,8 @@
   restartButton.addEventListener("click", () => { begin(); state = R.startRace(restartCurrentState()); });
   nextLevelButton.addEventListener("click", () => {
     const id = currentLevelNumber();
-    if (id && id < 5) startLevel(id + 1);
+    if (!id) startLevel(2);
+    else if (id < 5) startLevel(id + 1);
     else if (id === 5) { begin(); state = R.createRace(raceOptions()); shownPhase = ""; }
   });
   levelButtons.forEach((button, index) => {
