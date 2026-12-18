@@ -90,17 +90,17 @@
 
   function fallDanger(state, race, t) {
     if (state.guardZoneId) return { level: 0, direction: 0, zoneId: null };
-    const seg = race.segmentAt(state.position);
+    const seg = race.segmentAt(state.position, state.track);
     // Also look a little ahead so entering a narrow stretch already
     // near the edge warns before the taper finishes, scaled down
     // until the snail is actually in the zone.
     const probes = [
       { seg, scale: 1 },
-      { seg: race.segmentAt(state.position + 1300), scale: 0.55 },
+      { seg: race.segmentAt(state.position + 1300, state.track), scale: 0.55 },
     ];
     let best = { level: 0, direction: 0, zoneId: null };
     for (const { seg: probeSeg, scale } of probes) {
-      for (const zone of race.DANGER_ZONES) {
+      for (const zone of (state.track ? state.track.dangerZones : race.DANGER_ZONES)) {
         if (probeSeg.index < zone.startSeg || probeSeg.index > zone.fallEndSeg) continue;
         const hit = fallDistance(state, race, zone, probeSeg);
         if (!hit) continue;

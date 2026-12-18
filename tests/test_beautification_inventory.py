@@ -36,22 +36,22 @@ class BeautificationInventoryTests(unittest.TestCase):
             cls.doc, re.MULTILINE)
 
     def test_rows_are_numbered_contiguously_per_category(self):
-        expected = {"P": ("人物", 19), "B": ("建筑", 49),
-                    "M": ("菜单", 23), "U": ("按钮", 31)}
+        expected = {"P": ("人物", 19), "B": ("建筑", 51),
+                    "M": ("菜单", 23), "U": ("按钮", 37)}
         for prefix, (category, count) in expected.items():
             rows = [(int(n), c) for p, n, c in self.rows if p == prefix]
             self.assertEqual(list(range(1, count + 1)),
                              [n for n, _ in rows], prefix)
             self.assertTrue(all(c == category for _, c in rows), prefix)
-        self.assertEqual(122, len(self.rows))
-        self.assertIn("合计 122 项", self.doc)
+        self.assertEqual(130, len(self.rows))
+        self.assertIn("合计 130 项", self.doc)
 
     def test_every_row_has_a_checkbox(self):
         # #43/#44/#45 together ticked every row; #46 integration
-        # check requires the full 122/122.
-        self.assertEqual(122, self.doc.count("| - [ ] |")
+        # check requires the full 130/130 (incl. #58 five-levels rows).
+        self.assertEqual(130, self.doc.count("| - [ ] |")
                          + self.doc.count("| - [x] |"))
-        self.assertEqual(122, self.doc.count("| - [x] |"))
+        self.assertEqual(130, self.doc.count("| - [x] |"))
         self.assertEqual(0, self.doc.count("| - [ ] |"))
 
     def test_old_look_need_not_be_kept(self):
@@ -60,7 +60,7 @@ class BeautificationInventoryTests(unittest.TestCase):
 
     def test_every_button_is_inventoried(self):
         buttons = re.findall(r"<button[^>]*>", self.html)
-        self.assertEqual(31, len(buttons))
+        self.assertEqual(37, len(buttons))
         for tag in buttons:
             ident = (re.search(r'id="([^"]+)"', tag)
                      or re.search(r'data-control="([^"]+)"', tag)
