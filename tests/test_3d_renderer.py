@@ -43,6 +43,14 @@ class RendererPageTests(unittest.TestCase):
             self.assertIn(text, renderer)
         self.assertNotRegex(renderer, r"https?://")
 
+    def test_bridge_rope_skips_tracks_without_shortcut(self):
+        # Level 2 has no plank-bridge shortcut, so world.shortcut
+        # is empty; building a CatmullRom tube from zero points
+        # throws and froze the game on the level-1 finish card
+        # when the player clicked into level 2.
+        renderer = read("game", "renderer3d.js")
+        self.assertIn("world.shortcut.length >= 2 ? [-1, 1] : []", renderer)
+
 
 @unittest.skipUnless(shutil.which("node"), "node exercises the 3D mapping")
 class TrackMappingTests(unittest.TestCase):
@@ -90,6 +98,27 @@ assert.ok(world.shortcut.some(p => p.center > 1.7 && p.core));
 assert.equal(world.start.segment, 8);
 assert.equal(world.finish.segment, race.TRACK.finishIndex);
 """)
+
+    def test_level2_world_has_no_shortcut_points(self):
+        # Locks the precondition of the level-2 entry crash: the
+        # city track really carries no shortcut, unlike level 1.
+        script = f"""
+const Levels = require({json.dumps(str(ROOT / 'game' / 'levels.js'))});
+const race = require({json.dumps(str(ROOT / 'game' / 'race.js'))});
+const track3d = require({json.dumps(str(ROOT / 'game' / 'track3d.js'))});
+const assert = require('node:assert/strict');
+const worldFor = (id) => {{
+  const state = race.createRace({{ level: id }});
+  return track3d.createWorld({{
+    ...race, SEGMENTS: state.track.segments, TRACK: state.track,
+  }});
+}};
+assert.equal(worldFor(2).shortcut.length, 0);
+assert.ok(worldFor(1).shortcut.length > 100);
+"""
+        result = subprocess.run(["node", "-e", script], text=True,
+                                capture_output=True)
+        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_snail_descriptors_cover_player_ai_and_remote_without_mutation(self):
         self.run_js("""

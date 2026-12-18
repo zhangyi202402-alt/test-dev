@@ -1679,7 +1679,11 @@ function buildTrackMeshes(world, race, track3d) {
   capMesh.count = bridgePosts.length * 2;
   group.add(capMesh);
   const ropeMaterial = new THREE.MeshStandardMaterial({ color: 0xf2dfae, roughness: 0.85 });
-  for (const side of [-1, 1]) {
+  // Tracks without a plank-bridge shortcut (level 2) have no rope
+  // to draw: a CatmullRom curve through fewer than two points
+  // throws inside TubeGeometry, which used to freeze the game on
+  // the level-1 finish card when entering level 2.
+  for (const side of world.shortcut.length >= 2 ? [-1, 1] : []) {
     for (const lift of [4.35]) {
       const points = world.shortcut.map((entry, i) => {
         const sag = (i % 5) / 5;
