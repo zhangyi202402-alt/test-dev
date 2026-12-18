@@ -47,9 +47,9 @@ class CampaignPageTests(unittest.TestCase):
         html = read("game", "index.html")
         app = read("game", "app.js")
         css = read("game", "styles.css")
-        self.assertIn("单机正式赛道（不解锁关卡）", html)
-        self.assertIn("单机正式赛道（不解锁关卡）", app)
-        guide = "五关挑战：第1关直接可玩，通关解锁下一关（联机不算，进度存本机）"
+        self.assertIn("单机正式赛道（完赛解锁第2关）", html)
+        self.assertIn("单机正式赛道（完赛解锁第2关）", app)
+        guide = "五关挑战：第1关直接可玩，通关解锁下一关（正式赛道/联机完赛也解锁第2关，进度存本机）"
         self.assertIn(guide, html)
         self.assertLess(html.index("level-guide"), html.index("level-actions"))
         self.assertIn(".level-guide", css)
@@ -65,9 +65,22 @@ class CampaignPageTests(unittest.TestCase):
         app = read("game", "app.js")
         self.assertIn('const showLevelEntry = state.phase === "ready"', app)
         self.assertIn('".level-actions, .level-guide"', app)
-        self.assertIn("这是单机正式赛道，不解锁关卡", app)
+        self.assertIn("正式赛道完赛，第2关已解锁", app)
         self.assertIn("下一关已解锁，点下方按钮进入", app)
         self.assertIn("if (state.level) recordLevelFinish(state.level.id)", app)
+
+    def test_formal_and_multiplayer_finish_unlock_level2(self):
+        # 2026-12-18 user report: finished (single and multiplayer)
+        # but level 2 stayed locked.  Formal-track finishes must
+        # record level 1 complete and offer the next-level button;
+        # a renderer error must not freeze the frame loop either.
+        app = read("game", "app.js")
+        self.assertIn("function recordFormalFinish()", app)
+        self.assertIn("else recordFormalFinish();", app)
+        self.assertIn("if (!id) startLevel(2);", app)
+        self.assertIn("Turbo render failed", app)
+        renderer = read("game", "renderer3d.js")
+        self.assertIn("hasTunnelZone", renderer)
 
     def test_approach_hints_exist(self):
         app = read("game", "app.js")
