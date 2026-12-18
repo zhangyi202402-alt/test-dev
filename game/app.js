@@ -43,7 +43,16 @@
   // configured gate groups on the opening straights.  Without it the
   // formal track is unchanged; multiplayer never enables gates.
   const gatesEnabled = params.has("gates");
-  let state = R.createRace({ linkedSwitches: gatesEnabled });
+  // Periodic lifting-bridge validation scene (#53): ?bridge enables
+  // the two configured bridges (default 8s cycle + a slower 10s
+  // one) on the opening straights.  Without it the formal track is
+  // unchanged; multiplayer never enables bridges (race.js forces
+  // them off in a room even if asked).
+  const bridgeEnabled = params.has("bridge");
+  const raceOptions = () => ({
+    linkedSwitches: gatesEnabled, periodicBridges: bridgeEnabled,
+  });
+  let state = R.createRace(raceOptions());
   let clock = 0;
   let renderer3d = null;
   // Danger tension (#29): pure sensing in danger.js, drawn here as an
@@ -287,9 +296,16 @@
     const nearEdge = thrill.visual !== "off" && dangerVisual.fall >= 0.15;
     const gateNotice = state.linkedSwitches && state.linkedSwitches.noticeSeconds > 0
       ? state.linkedSwitches.notice : "";
+    const bridgeNotice = state.periodicBridges
+      && state.periodicBridges.noticeSeconds > 0
+      ? state.periodicBridges.notice : "";
     const note = state.phase !== "running" ? ""
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
+      : bridgeNotice ? bridgeNotice
       : gateNotice ? gateNotice
+      : state.surface === "bridge-low" ? "桥下慢速带：慢速通过，或桥头刹车等桥升起"
+      : state.surface === "bridge-rising" ? "升降桥上升中，出口坡度减速"
+      : state.surface === "bridge-warning" ? "升降桥预警：即将降下"
       : state.surface === "gate-closed" ? "这扇门关着，软护栏把你导向开启一侧"
       : nearEdge ? "危险边缘！再出去会掉落"
       : state.surface === "grass" ? "草地里好慢，快回赛道！"
@@ -333,6 +349,34 @@
       roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
         "rgba(8,30,20,.55)");
       text(label, W / 2, y, size, "#ffffff", "center", 800);
+    }
+
+    // Periodic-bridge state pill (#53 validation): the nearest
+    // bridge's phase, signal colour and seconds to the next change
+    // stay readable, matching the bridge-head signal lights, so the
+    // rhythm can be watched and predicted from the approach.
+    if (state.periodicBridges && state.phase === "running" && R.PeriodicBridge) {
+      const bridge = R.PeriodicBridge.nearestBridge(
+        state.periodicBridges, state.position);
+      if (bridge) {
+        const signal = R.PeriodicBridge.PHASE_SIGNALS[bridge.phase];
+        const label = R.PeriodicBridge.bridgeStateLabel(bridge)
+          + (W < 560 ? ""
+            : bridge.phase === "warning" ? " · 即将降下"
+            : bridge.phase === "low" ? " · 慢速带/等待"
+            : bridge.phase === "rising" ? " · 快线恢复中" : " · 快线可通行");
+        const size = clamp(big * 0.34, 13, 19);
+        ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const w = Math.min(W - 24, ctx.measureText(label).width + 52);
+        const y = H - clamp(H * 0.16, 92, 132)
+          - (state.linkedSwitches ? 74 : 34) - (W < 560 ? 58 : 0);
+        roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
+          "rgba(8,30,20,.55)");
+        circle(W / 2 - w / 2 + 18, y, size * 0.42,
+          signal === "green" ? "#2fa36b"
+            : signal === "red" ? "#e6392f" : "#ffd166");
+        text(label, W / 2 + 12, y, size, "#ffffff", "center", 800);
+      }
     }
 
     if (state.drifting || state.driftCharge > 0.1) {
@@ -442,6 +486,43 @@
 
   /* ---------------- loop and input ---------------- */
   let last = null, accumulator = 0, lastFalls = 0;
+  // Bridge warning beep (#53): two short tones when a nearby bridge
+  // enters its warning phase, scaled by the #31 audio setting --
+  // audio "off" (enabled false, volume 0) is exact silence, weak is
+  // quieter than strong.  Visual signal/HUD carry the same warning,
+  // so sound is never the only channel.
+  let bridgeAudioCtx = null, bridgeBeeps = 0;
+  const lastBridgePhases = new Map();
+  function maybeBridgeBeep() {
+    if (!state.periodicBridges || state.phase !== "running") return;
+    for (const bridge of state.periodicBridges.bridges) {
+      const prev = lastBridgePhases.get(bridge.id);
+      lastBridgePhases.set(bridge.id, bridge.phase);
+      if (prev === bridge.phase || bridge.phase !== "warning") continue;
+      const segment = Math.floor(state.position / R.SEGMENT_LENGTH);
+      if (segment < bridge.bridgeSegment - 70
+          || segment >= bridge.bridgeSegment + bridge.zoneSegments + 10) continue;
+      const audio = Thrill.audioParamsFor(thrill);
+      if (!audio.enabled || audio.volume <= 0) continue;
+      try {
+        bridgeAudioCtx = bridgeAudioCtx
+          || new (window.AudioContext || window.webkitAudioContext)();
+        if (bridgeAudioCtx.state === "suspended") bridgeAudioCtx.resume();
+        const t0 = bridgeAudioCtx.currentTime;
+        for (const offset of [0, 0.22]) {
+          const osc = bridgeAudioCtx.createOscillator();
+          const gain = bridgeAudioCtx.createGain();
+          osc.frequency.value = 880;
+          gain.gain.setValueAtTime(0.12 * audio.volume, t0 + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, t0 + offset + 0.16);
+          osc.connect(gain).connect(bridgeAudioCtx.destination);
+          osc.start(t0 + offset);
+          osc.stop(t0 + offset + 0.18);
+        }
+        bridgeBeeps += 1;
+      } catch (error) { /* sound is advisory; visuals already warn */ }
+    }
+  }
   function render(dt = 0) {
     dangerVisual = dangerTracker.update(state, R, dt, {
       reducedMotion: params.has("reduced")
@@ -463,6 +544,7 @@
       state = R.stepRace(state, input(), step);
       accumulator -= step;
     }
+    maybeBridgeBeep();
     if ((state.falls || 0) !== lastFalls) {
       lastFalls = state.falls || 0;
       if (lastFalls) statusEl.textContent = "掉下去了，已回到安全点继续比赛";
@@ -533,7 +615,7 @@
   syncThrillUi();
 
   startButton.addEventListener("click", () => { begin(); state = R.startRace(state); });
-  restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace({ linkedSwitches: gatesEnabled })); });
+  restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace(raceOptions())); });
 
   const keys = { ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right",
     d: "right", D: "right", " ": "drift" };
@@ -543,7 +625,7 @@
       event.preventDefault(); begin(); state = R.startRace(state); return;
     }
     if (!state.multiplayer && (event.key === "r" || event.key === "R")) {
-      begin(); state = R.startRace(R.restartRace({ linkedSwitches: gatesEnabled })); return;
+      begin(); state = R.startRace(R.restartRace(raceOptions())); return;
     }
     if (event.key === "q" || event.key === "Q") {
       const next = qualityModes[(qualityModes.indexOf(qualityMode) + 1) % qualityModes.length];
@@ -589,7 +671,7 @@
   ["pointerup", "pointercancel"].forEach((name) => hud.addEventListener(name, releaseScreen));
 
   if (params.has("demo")) {
-    state = { ...R.createRace({ linkedSwitches: gatesEnabled }),
+    state = { ...R.createRace(raceOptions()),
       phase: params.get("phase") || "running",
       position: Number(params.get("z") || 30000), playerX: Number(params.get("x") || 0),
       speed: Number(params.get("speed") || 8000), elapsedMs: Number(params.get("ms") || 18420),
@@ -610,6 +692,33 @@
           ...group, openSide: sides[i] === "right" ? "right" : "left" })),
         notice: params.has("notice") ? "分流门切换：右开左关" : "",
         noticeSeconds: params.has("notice") ? 2 : 0 };
+    }
+    // ?bridge&bridgephase=warning|low|rising|high poses every
+    // bridge mid-phase for a still screenshot; live driving cycles
+    // them on pure time.  &notice shows the phase-change HUD note.
+    if (state.periodicBridges && params.get("bridgephase") && R.PeriodicBridge) {
+      const wanted = params.get("bridgephase");
+      if (R.PeriodicBridge.PHASES.includes(wanted)) {
+        state.periodicBridges = { ...state.periodicBridges,
+          bridges: state.periodicBridges.bridges.map((bridge) => {
+            const elapsed = bridge.durations[wanted] / 2;
+            return { ...bridge, phase: wanted, phaseElapsed: elapsed,
+              height01: R.PeriodicBridge.heightAt(bridge, wanted, elapsed) };
+          }),
+          notice: params.has("notice")
+            ? R.PeriodicBridge.PHASE_NOTICES[wanted] : "",
+          noticeSeconds: params.has("notice") ? 2 : 0 };
+        // The bridge notice is the point of this pose; the generic
+        // demo respawn notice would outrank it in the HUD.
+        if (params.has("notice")) {
+          state.respawnNoticeSeconds = 0;
+          state.falls = 0;
+          state.guardZoneId = null;
+        }
+        state.surface = R.PeriodicBridge.bridgeEffectAt(
+          state.periodicBridges, state.position, state.playerX)?.surface
+          || state.surface;
+      }
     }
     // ?demo&pack puts the rivals in a tight chasing pack around the
     // player; ?rankup / ?rankdown show the rank-change notice.
@@ -644,6 +753,7 @@
     setQuality,
     get qualityMode() { return qualityMode; },
     danger: () => dangerVisual,
+    bridgeBeeps: () => bridgeBeeps,
     setDangerTuning: (next) => dangerTracker.setTuning(next),
     thrillSettings: () => ({ ...thrill }),
     setThrillSettings: (next) => applyThrill(next),
