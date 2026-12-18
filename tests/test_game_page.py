@@ -61,9 +61,10 @@ class GamePageTests(unittest.TestCase):
     def test_scope_and_original_art(self):
         # #29/#30/#31 add danger, danger-audio and thrill-settings;
         # #52 adds linked-switch, #53 periodic-bridge (both loaded
-        # before race.js); #55 adds the level-3 module after it.
+        # before race.js); #55 adds the level-3 module after it,
+        # #57 the level-5 module beside it.
         self.assertEqual(["linked-switch.js", "periodic-bridge.js", "race.js",
-                          "level3.js",
+                          "level3.js", "level5.js",
                           "danger.js", "danger-audio.js",
                           "thrill-settings.js", "track3d.js", "app.js",
                           "multiplayer.js"],

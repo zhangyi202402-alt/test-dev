@@ -60,8 +60,18 @@
   const Level3 = window.TurboLevel3;
   const level3Enabled = Boolean(Level3)
     && (params.get("level") === "3" || params.has("level3"));
-  const createInitialState = () => (level3Enabled
-    ? Level3.createLevel3Race(R) : R.createRace(raceOptions()));
+  // Level 5 three-section comprehensive final (#57): independent
+  // entry ?level=5, a self-contained module (game/level5.js)
+  // combining the linked gates and periodic bridges over three
+  // checkpointed sections.  Same minimal registration pattern;
+  // single-player only, serialising the five levels is #58.
+  const Level5 = window.TurboLevel5;
+  const level5Enabled = Boolean(Level5)
+    && (params.get("level") === "5" || params.has("level5"));
+  const createInitialState = () => (level5Enabled
+    ? Level5.createLevel5Race(R)
+    : level3Enabled
+      ? Level3.createLevel3Race(R) : R.createRace(raceOptions()));
   let state = createInitialState();
   let clock = 0;
   let renderer3d = null;
@@ -128,7 +138,9 @@
         race: R,
         track3d: window.TurboTrack3D,
         qualityMode,
-        gateConfigs: level3Enabled ? Level3.GATES : [],
+        gateConfigs: level5Enabled ? Level5.GATES
+          : level3Enabled ? Level3.GATES : [],
+        bridgeConfigs: level5Enabled ? Level5.BRIDGES : [],
         onContextLost: showWebglFallback,
         onContextRestored: () => {
           rendererFailed = false;
@@ -244,8 +256,9 @@
     drawDanger();
 
     const pad = clamp(W * 0.025, 12, 30);
-    const progressStart = state.level3 ? state.level3.startZ : 1600;
-    const progressFinish = state.level3 ? state.level3.finishZ : R.FINISH_Z;
+    const levelState = state.level5 || state.level3;
+    const progressStart = levelState ? levelState.startZ : 1600;
+    const progressFinish = levelState ? levelState.finishZ : R.FINISH_Z;
     const progress = clamp(
       (state.position - progressStart) / (progressFinish - progressStart), 0, 1);
     const railW = Math.min(W * 0.52, 560);
@@ -314,8 +327,13 @@
     const bridgeNotice = state.periodicBridges
       && state.periodicBridges.noticeSeconds > 0
       ? state.periodicBridges.notice : "";
+    const checkpointNotice = state.level5
+      && state.level5.checkpointNoticeSeconds > 0
+      ? `${Level5.SECTIONS[state.level5.section - 1].name}存档点已过 · 失败从本段继续`
+      : "";
     const note = state.phase !== "running" ? ""
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
+      : checkpointNotice ? checkpointNotice
       : bridgeNotice ? bridgeNotice
       : gateNotice ? gateNotice
       : state.surface === "bridge-low" ? "桥下慢速带：慢速通过，或桥头刹车等桥升起"
@@ -354,8 +372,12 @@
 
     // Linked-gate state pill (#52 validation): both groups' open
     // side stays readable, matching the doors and the switch notice.
-    if (state.linkedSwitches && state.phase === "running") {
-      const label = state.linkedSwitches.groups.map((group) =>
+    const gateGroups = state.linkedSwitches
+      ? state.linkedSwitches.groups.filter((group) => !state.level5
+        || group.section === Level5.SECTIONS[state.level5.section - 1].id)
+      : [];
+    if (gateGroups.length && state.phase === "running") {
+      const label = gateGroups.map((group) =>
         `${group.label} ${group.openSide === "left" ? "左开右关" : "右开左关"}`).join(" · ");
       const size = clamp(big * 0.34, 13, 19);
       ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -371,8 +393,11 @@
     // stay readable, matching the bridge-head signal lights, so the
     // rhythm can be watched and predicted from the approach.
     if (state.periodicBridges && state.phase === "running" && R.PeriodicBridge) {
-      const bridge = R.PeriodicBridge.nearestBridge(
-        state.periodicBridges, state.position);
+      const bridge = state.level5
+        ? state.periodicBridges.bridges.find((item) =>
+          item.section === Level5.SECTIONS[state.level5.section - 1].id)
+        : R.PeriodicBridge.nearestBridge(
+          state.periodicBridges, state.position);
       if (bridge) {
         const signal = R.PeriodicBridge.PHASE_SIGNALS[bridge.phase];
         const label = R.PeriodicBridge.bridgeStateLabel(bridge)
@@ -384,7 +409,7 @@
         ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
         const w = Math.min(W - 24, ctx.measureText(label).width + 52);
         const y = H - clamp(H * 0.16, 92, 132)
-          - (state.linkedSwitches ? 74 : 34) - (W < 560 ? 58 : 0);
+          - (gateGroups.length ? 74 : 34) - (W < 560 ? 58 : 0);
         roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
           "rgba(8,30,20,.55)");
         circle(W / 2 - w / 2 + 18, y, size * 0.42,
@@ -392,6 +417,27 @@
             : signal === "red" ? "#e6392f" : "#ffd166");
         text(label, W / 2 + 12, y, size, "#ffffff", "center", 800);
       }
+    }
+
+    // Level-5 section pill (#57): which of the three sections the
+    // driver is in and its combination focus, above the gate pill.
+    if (state.level5 && state.phase === "running") {
+      const section = Level5.SECTIONS[state.level5.section - 1];
+      const size = clamp(big * 0.34, 13, 19);
+      ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const fullLabel = `第5关 ${section.name} · ${section.focus}`;
+      const label = ctx.measureText(fullLabel).width + 36 <= W - 24
+        ? fullLabel : `第5关 ${section.name}`;
+      const w = Math.min(W - 24, ctx.measureText(label).width + 36);
+      const pillsBelow = (gateGroups.length ? 1 : 0)
+        + (state.periodicBridges && state.periodicBridges.bridges.some(
+          (item) => item.section
+            === Level5.SECTIONS[state.level5.section - 1].id) ? 1 : 0);
+      const y = H - clamp(H * 0.16, 92, 132)
+        - (34 + pillsBelow * 37) - (W < 560 ? 58 : 0);
+      roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
+        "rgba(8,30,20,.55)");
+      text(label, W / 2, y, size, "#ffd166", "center", 800);
     }
 
     if (state.drifting || state.driftCharge > 0.1) {
@@ -454,17 +500,34 @@
     // Level 3 is single-player: the room panel would only cover
     // the level card, so hide it while a level state is shown.
     const roomPanel = document.getElementById("multiplayer-panel");
-    if (roomPanel) roomPanel.style.display = state.level3 ? "none" : "";
+    if (roomPanel) roomPanel.style.display = state.level3 || state.level5 ? "none" : "";
     const hint = document.getElementById("hint");
     hint.style.display = state.phase === "running" ? "" : "none";
     hint.textContent = state.multiplayer
       ? "← / → 或 A / D 转向 · 空格漂移/刹车"
-      : state.level3
-        ? "第3关：连压两块触发板保持快线，绕开一块换安全路线 · R 重开本关"
+      : state.level5
+        ? "第5关三段综合：分流选路 → 升降桥时机 → 连续冲刺 · 段间有存档点 · R 重开本关"
+        : state.level3
+          ? "第3关：连压两块触发板保持快线，绕开一块换安全路线 · R 重开本关"
         : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
     if (state.phase === "ready" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "在房间大厅等待开始";
+    } else if (state.phase === "ready" && state.level5) {
+      overlay.hidden = false;
+      overlayCard.innerHTML = `
+        <p class="kicker">三段综合 · 无新元素 · 压力 5/5</p>
+        <h1>第5关 · 三段综合</h1>
+        <p class="lead">三段一次跑完，只组合已经学过的元素。</p>
+        <div class="keys">
+          <span><b>段一 分流选路</b> 连压两板走木板桥，绕开一块换主路</span>
+          <span><b>段二 升降桥时机</b> 绿灯快线、黄灯预警、红灯慢速带或桥头刹车等</span>
+          <span><b>段三 连续冲刺</b> 崖门选内/外侧线，终局升降桥后吃加速带漂移冲线</span>
+        </div>
+        <p class="tip">段间有存档点，失败从当前段继续；结尾段无新教学，一次连续挑战。五只对手最强紧追。</p>`;
+      startButton.hidden = false;
+      restartButton.hidden = true;
+      statusEl.textContent = "第5关准备好后开始";
     } else if (state.phase === "ready" && state.level3) {
       overlay.hidden = false;
       overlayCard.innerHTML = `
@@ -492,13 +555,34 @@
           <span>手机按屏幕左/右，另有漂移按钮</span>
         </div>
         <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>
-        <p class="tip"><a href="?level=3">独立进入第3关 · 岔路选择（联动分流门）</a></p>`;
+        <p class="tip"><a href="?level=3">独立进入第3关 · 岔路选择（联动分流门）</a> · <a href="?level=5">独立进入第5关 · 三段综合（分流门+升降桥）</a></p>`;
       startButton.hidden = false;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
     } else if (state.phase === "finished" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "正式名次以服务器结算为准";
+    } else if (state.phase === "finished" && state.level5) {
+      overlay.hidden = false;
+      const summary = Level5.level5Summary(state);
+      const place = summary.place || R.racePosition(state);
+      const sectionTime = (n) => (summary.sectionTimesMs[n] === null
+        || summary.sectionTimesMs[n] === undefined
+        ? "—" : `${fmt(summary.sectionTimesMs[n])} 秒`);
+      overlayCard.innerHTML = `
+        <p class="kicker">第5关 · 三段综合 · 通关</p>
+        <h1 class="result">第 ${place} 名完赛</h1>
+        <p class="big-time">${fmt(summary.timeMs)} 秒</p>
+        <div class="keys">
+          <span>段一分流选路 <b>${sectionTime(1)}</b> · 海岔门 ${summary.seaRoute}（${summary.seaChoice}）</span>
+          <span>段二升降桥时机 <b>${sectionTime(2)}</b> · 存档点 ${summary.checkpointsReached}/3</span>
+          <span>段三连续冲刺 <b>${sectionTime(3)}</b> · 崖门 ${summary.cliffRoute}（${summary.cliffChoice}）</span>
+          <span>加速箭头 <b>${summary.boostsHit} / 2</b> · 掉落 <b>${summary.falls} 次</b>（段一 ${summary.fallsBySection[1] || 0} / 段二 ${summary.fallsBySection[2] || 0} / 段三 ${summary.fallsBySection[3] || 0}）</span>
+        </div>
+        <p class="tip"><a href="?level=5">再跑一次第5关，换个选路和过桥时机</a> · <a href="?">回正式赛道</a></p>`;
+      startButton.hidden = true;
+      restartButton.hidden = false;
+      statusEl.textContent = `第5关通关，第 ${place} 名，用时 ${fmt(summary.timeMs)} 秒`;
     } else if (state.phase === "finished" && state.level3) {
       overlay.hidden = false;
       const summary = Level3.level3Summary(state);
@@ -596,9 +680,11 @@
     accumulator += dt;
     const step = 1 / 120;
     while (accumulator >= step) {
-      state = state.level3 && !state.multiplayer
-        ? Level3.stepLevel3Race(R, state, input(), step)
-        : R.stepRace(state, input(), step);
+      state = state.level5 && !state.multiplayer
+        ? Level5.stepLevel5Race(R, state, input(), step)
+        : state.level3 && !state.multiplayer
+          ? Level3.stepLevel3Race(R, state, input(), step)
+          : R.stepRace(state, input(), step);
       accumulator -= step;
     }
     maybeBridgeBeep();
@@ -740,6 +826,28 @@
       guardZoneId: params.has("notice") ? "bridge" : null,
       countdown: Number(params.get("countdown") || 2.4) };
     state.surface = R.surfaceAt(state.position, state.playerX);
+    // Level-5 demo poses (?level=5&demo&z=...): derive the section
+    // and checkpoints from the posed position so the HUD pill and
+    // finish summary match the scene being shown.
+    if (state.level5 && Level5) {
+      const segment = Math.floor(state.position / R.SEGMENT_LENGTH);
+      const section = Level5.sectionAtSegment(segment);
+      const checkpoints = {};
+      const sectionEnteredMs = {};
+      for (const item of Level5.SECTIONS) {
+        if (item.number > section.number) break;
+        checkpoints[item.number] = item.checkpointSegment;
+        sectionEnteredMs[item.number] = (item.number - 1) * 5200;
+      }
+      state.level5 = { ...state.level5, section: section.number,
+        checkpoints, sectionEnteredMs,
+        routesTaken: { seaGate: segment > 452 ? "shortcut" : null,
+          cliffGate: segment > 890 ? "inside" : null },
+        choices: { seaGate: segment > 438 ? "press+press" : null,
+          cliffGate: segment > 884 ? "press+press" : null },
+        finishedMs: state.phase === "finished" ? state.elapsedMs : null };
+      if (state.phase === "finished") state.finishPosition = 2;
+    }
     // ?gates&open=right,left poses each group's open side for a
     // still screenshot; live driving flips them via the plates.
     if (state.linkedSwitches && params.get("open")) {
@@ -812,6 +920,7 @@
     danger: () => dangerVisual,
     bridgeBeeps: () => bridgeBeeps,
     level3Summary: () => (state.level3 ? Level3.level3Summary(state) : null),
+    level5Summary: () => (state.level5 ? Level5.level5Summary(state) : null),
     setDangerTuning: (next) => dangerTracker.setTuning(next),
     thrillSettings: () => ({ ...thrill }),
     setThrillSettings: (next) => applyThrill(next),
