@@ -1,0 +1,167 @@
+# 极速蜗牛待美化内容清单（Issue #42）
+
+本清单盘点基线为 `main` 的 `8621496`，逐项列全现有的人物、建筑（含场景构筑物与场景特效）、菜单（含面板、HUD 与提示）和按钮，供后续 #43/#44/#45 等美化 Issue 逐项勾选核对。本步只盘点，不提前美化任何内容。
+
+**旧样子不用保留、可以全换。** 后续美化时每一项的造型、配色、材质、光影都可以整体替换，不需要保留旧外观；唯一要保留的是功能与可读性（例如按钮仍可点、文字仍可读、赛道仍可辨认）。勾选时在「换完」列把 `- [ ]` 改为 `- [x]`，并在对应 PR 里附该项换完后的截图。
+
+分类统计：人物 19 项（P01–P19）、建筑 49 项（B01–B49）、菜单 22 项（M01–M22）、按钮 27 项（U01–U27），合计 117 项。
+
+盘点方法：通读 `game/index.html`、`game/app.js`、`game/renderer3d.js`、`game/track3d.js`、`game/effects3d.js`、`game/race.js`、`game/multiplayer.js`、`game/styles.css`、`game/favicon.svg`，并在本地静态服务上用无头浏览器逐个入口打开核对（首页、刺激设置、排行榜、比赛中、城市段、完赛页，桌面与手机尺寸）。截图见 `docs/screenshots/issue42-*.jpg`。`tests/test_beautification_inventory.py` 会从源码提取按钮标识、菜单 id、场景种类与建模函数名，断言本清单逐项覆盖，防止漏项；新增可见元素时必须先补进本清单。
+
+说明：
+
+- 按钮全部是 `game/index.html` 里的静态 `<button>`，没有 JS 动态生成的按钮；动态生成的是菜单内容（开始/完赛说明卡、玩家列表、本局名次列表、排行榜列表）和 3D 名字标签，已在菜单/人物里逐项列出。
+- 同一建模函数生成的同类物件（如五只 AI 蜗牛共用 `createSnailModel`、城市楼房共用一套实例化网格）按「角色/物件种类」逐项列，部件级条目（P10–P19）换完即视为所有共用该部件的角色都换完，但每个角色的配色/标识仍要逐项核对。
+- 输入框不是按钮，归在所属菜单项里（M03、M04），美化菜单时一并换。
+
+## 人物（19 项）
+
+| 编号 | 名称 | 类别 | 所在文件/函数 | 当前样子简述 | 换完 |
+| --- | --- | --- | --- | --- | --- |
+| P01 | 玩家蜗牛「你」 | 人物 | `game/track3d.js` `snailDescriptors`（`kind: "player"`）、`game/renderer3d.js` `createSnailModel` | 黄身红壳（`#e85d3f`/`#a93418`），独有蓝色围巾和壳上 7 号圆牌，镜头主要看它的背影 | - [ ] |
+| P02 | AI 对手「小蓝」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 蓝壳（`#3b82c4`/`#1d4e79`），与玩家同模型、不同配色，无围巾无号码牌 | - [ ] |
+| P03 | AI 对手「阿紫」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 紫壳（`#9b5de5`/`#5b2a86`），同上 | - [ ] |
+| P04 | AI 对手「橙子」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 橙壳（`#f08c2e`/`#a3540d`），同上 | - [ ] |
+| P05 | AI 对手「青青」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 青绿壳（`#2fa36b`/`#175c3a`），同上 | - [ ] |
+| P06 | AI 对手「粉粉」 | 人物 | `game/race.js` 对手表、`createSnailModel` | 粉壳（`#ef6fae`/`#9c3565`），同上 | - [ ] |
+| P07 | 联机朋友蜗牛（远程玩家） | 人物 | `snailDescriptors`（`kind: "remote"`）、`createSnailModel`、`syncSnails` | 同模型，壳色由服务器分配，头顶有名字标签，断线时隐藏并在标签加「断线」 | - [ ] |
+| P08 | 看台观众（NPC 人群） | 人物 | `game/renderer3d.js` `buildEnvironmentZones`（`spectator-crowd`） | 每座看台 30 个彩色小球当人头（红/蓝/黄/绿/粉五色循环），没有身体和脸 | - [ ] |
+| P09 | 网站图标蜗牛 | 人物 | `game/favicon.svg` | 红壳黄身的平面 SVG 蜗牛加一只眼睛，浏览器标签页小图标 | - [ ] |
+| P10 | 蜗牛脚与躯干 | 人物 | `createSnailModel`（`foot`、`torso`） | 压扁的球体当脚、胶囊体当躯干，玩家金黄、对手浅黄 | - [ ] |
+| P11 | 蜗牛壳与螺旋纹 | 人物 | `createSnailModel`（`shell`、螺旋 `ring`、`stripe`） | 压扁大球加 4 圈深色圆环螺旋和一条奶白斜纹 | - [ ] |
+| P12 | 玩家 7 号圆牌 | 人物 | `createSnailModel`（`disc`，仅玩家） | 壳后左下奶白圆牌，Canvas 画的黑色数字 7 | - [ ] |
+| P13 | 脖子与头 | 人物 | `createSnailModel`（`neck`、`head`） | 胶囊脖子斜伸、球形头，没有嘴和腮红 | - [ ] |
+| P14 | 眼柄、眼球与瞳孔 | 人物 | `createSnailModel`（`stalk`、`eye`、`pupil`）、`syncSnails` 摆动 | 两根细圆柱眼柄顶白球黑瞳，比赛中左右摆动 | - [ ] |
+| P15 | 护目镜与镜带 | 人物 | `createSnailModel`（`lens`、`strap`） | 深蓝圆环镜框加深灰环形镜带，没有镜片 | - [ ] |
+| P16 | 玩家围巾 | 人物 | `createSnailModel`（`scarf`，仅玩家）、`syncSnails` 飘动 | 蓝色压扁圆锥当围巾尾，速度越快拉得越长并左右摆 | - [ ] |
+| P17 | 蜗牛脚下投影圆 | 人物 | `createSnailModel`（`shadow`） | 半透明深色椭圆贴地，假投影 | - [ ] |
+| P18 | 名字标签牌 | 人物 | `createSnailModel` `setLabel`、`labelTexture` | 深绿半透明圆角牌加白字，始终朝向镜头，仅联机朋友显示 | - [ ] |
+| P19 | 蜗牛动画姿态 | 人物 | `syncSnails`、`updateCamera` | 上下颠簸、转向倾斜、漂移侧倾、坡道俯仰、眼柄与围巾摆动；美化时姿态幅度与新造型要一起核对 | - [ ] |
+
+## 建筑（49 项，含场景构筑物与场景特效）
+
+赛道分五段环境（`game/track3d.js` `SCENERY_ZONES`），每段的地面/路肩配色与纹理由 `game/renderer3d.js` `buildTrackMeshes`、`groundTexture`、`grassTexture` 生成；场景物件布局在 `createSceneryPlan`，建模在 `buildEnvironmentZones`、`buildScenery`、`buildGuardrails`、`buildDangerSigns`、`buildBackdrop`、`buildGantry`。
+
+| 编号 | 名称 | 类别 | 所在文件/函数 | 当前样子简述 | 换完 |
+| --- | --- | --- | --- | --- | --- |
+| B01 | 山地弯道段地面（`mountain`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-mountain`） | 绿色草地纹理加土色路肩，起伏地形带 | - [ ] |
+| B02 | 城市街道段地面（`city`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-city`） | 灰色方格地砖纹理加浅灰路肩 | - [ ] |
+| B03 | 海岸桥梁段地面（`coast`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-coast`） | 沙色地面加棕黄路肩，赛道架在水面上 | - [ ] |
+| B04 | 沙漠坡地段地面（`desert`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-desert`） | 橙黄沙地纹理加深棕路肩 | - [ ] |
+| B05 | 隧道与终点看台段地面（`tunnel-festival`） | 建筑 | `SCENERY_ZONES`、`buildTrackMeshes`（`terrain-tunnel-festival`） | 灰绿草地加灰棕路肩 | - [ ] |
+| B06 | 赛道路面与标线 | 建筑 | `buildTrackMeshes`、`roadTexture` | 深灰沥青噪点纹理，红白路缘、白色边线与车道虚线 | - [ ] |
+| B07 | 窄路悬崖崖面 | 建筑 | `buildTrackMeshes`（`narrow-cliff-face`） | 窄路段路边下沉的棕色岩面，路肩只剩一条唇边 | - [ ] |
+| B08 | 海岸海水 | 建筑 | `buildTrackMeshes`（`coast-water`） | 半透明蓝色平面水面，桥下两侧 | - [ ] |
+| B09 | 海岸桥墩 | 建筑 | `buildTrackMeshes`（`bridge-pier`） | 灰色圆柱桥墩，沿海岸段路两侧排布 | - [ ] |
+| B10 | 绿色加速带 | 建筑 | `buildTrackMeshes`（`boost-pad`）、`boostTexture` | 半透明绿色方块加白色三重箭头，呼吸闪烁 | - [ ] |
+| B11 | 木板桥近道桥面 | 建筑 | `buildTrackMeshes`、`shortcutGeometry`、`plankTexture` | 棕色木板纹理斜桥，架在发卡弯右侧 | - [ ] |
+| B12 | 木板桥桥桩 | 建筑 | `buildTrackMeshes`（`postMesh`） | 深棕小圆柱，沿桥面两侧排布，没有绳索栏杆 | - [ ] |
+| B13 | 起点棋盘线 | 建筑 | `buildTrackMeshes`、`checkerTexture` | 黑白棋盘格横线 | - [ ] |
+| B14 | 终点棋盘线 | 建筑 | `buildTrackMeshes`、`checkerTexture` | 黑白棋盘格横线 | - [ ] |
+| B15 | 起点龙门架「极速蜗牛」（`gantry`） | 建筑 | `buildGantry`、`textTexture` | 两根深灰圆柱加绿色横幅白字 | - [ ] |
+| B16 | 终点龙门架「终 点」 | 建筑 | `buildGantry`、`textTexture` | 两根深灰圆柱加深色横幅白字 | - [ ] |
+| B17 | 护栏立柱 | 建筑 | `buildGuardrails`（`guardrail-post`） | 浅灰小方柱，沿赛道两侧（窄路与隧道段除外） | - [ ] |
+| B18 | 护栏横杆 | 建筑 | `buildGuardrails`（`guardrail-rail`） | 红白相间长方杆，随坡道倾斜 | - [ ] |
+| B19 | 弯道危险指示牌（`danger-sign`） | 建筑 | `buildDangerSigns`、`createSceneryMarkers` | 灰杆加红底白字「‹‹‹/›››」箭头牌，立在弯道外侧 | - [ ] |
+| B20 | 窄路悬崖警告牌（`narrow-sign`） | 建筑 | `buildDangerSigns`、`createSceneryMarkers` | 灰杆加红底白字「窄路悬崖」牌 | - [ ] |
+| B21 | 路边文字告示牌（`sign-board`） | 建筑 | `game/race.js` `decorate`（`sign`）、`buildScenery` | 木杆加黄底棕字牌，文案有 GO!、近道 →、木板桥、安全点、桥边会掉落、窄路悬崖、悬崖弯道、过山车路段、陡坡俯冲、终点 | - [ ] |
+| B22 | 方向路牌（`signpost`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`signpost-pole`、`signpost-board`） | 木杆加「蜗牛赛道 ›」牌，牌面黄/绿/粉/蓝四色轮换 | - [ ] |
+| B23 | 城市楼房楼体与窗户 | 建筑 | `createSceneryPlan`（`building`）、`buildEnvironmentZones`（`building`）、`buildingTexture` | 方盒楼体，Canvas 画的窗户格子，六种浅色轮换，高度不一 | - [ ] |
+| B24 | 楼房屋顶 | 建筑 | `buildEnvironmentZones`（`building-roof`） | 红棕色四棱锥尖顶 | - [ ] |
+| B25 | 观众看台台阶 | 建筑 | `createSceneryPlan`（`spectator-stand`）、`buildEnvironmentZones`（`spectator-stand`） | 三层灰色阶梯长盒（观众本体见 P08） | - [ ] |
+| B26 | 看台顶棚 | 建筑 | `buildEnvironmentZones`（`spectator-roof`） | 红色扁长盒顶棚，无支柱 | - [ ] |
+| B27 | 隧道拱门 | 建筑 | `createSceneryPlan`（`tunnel-arch`）、`buildEnvironmentZones`（`tunnel-arch`） | 灰棕半圆环拱门，隧道段每隔一段一道 | - [ ] |
+| B28 | 隧道侧墙 | 建筑 | `buildEnvironmentZones`（`tunnel-wall`） | 灰棕长方盒墙段，三种灰棕轮换，留有透光缝 | - [ ] |
+| B29 | 路灯（`lamp`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`lamp-pole`、`lamp-head`） | 深灰细杆加发光黄白长方灯头 | - [ ] |
+| B30 | 松树（`pine`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`pine-trunk`、`pine-canopy`） | 棕色圆柱树干加三层深绿圆锥树冠 | - [ ] |
+| B31 | 阔叶树（`tree`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`tree-trunk`、`tree-canopy`）；旧布景 `game/race.js` `decorate` 与 `buildScenery` 也有同名 `tree` | 棕色圆柱树干加三团低多边形绿球树冠，两套布景系统各一份 | - [ ] |
+| B32 | 棕榈树（`palm`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`palm-trunk`、`palm-frond`） | 倾斜棕干加六片绿色圆锥叶，海岸段 | - [ ] |
+| B33 | 仙人掌（`cactus`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`cactus`、`cactus-arm`） | 绿色胶囊主干加两条胶囊手臂，沙漠段 | - [ ] |
+| B34 | 灌木丛（`bush`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 深绿低多边形球，山地与终点段 | - [ ] |
+| B35 | 蘑菇（`mushroom`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 红色圆锥伞盖，无菌柄和斑点 | - [ ] |
+| B36 | 花（`flower`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 粉色小球，无花茎花瓣 | - [ ] |
+| B37 | 花盆（`pot`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 陶土色圆台花盆，盆里没有植物 | - [ ] |
+| B38 | 花园围栏桩（`post`） | 建筑 | `game/race.js` `decorate`、`buildScenery` | 奶白小方桩，贴赛道两侧排布 | - [ ] |
+| B39 | 岩石（`rock`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`rock`）；旧布景 `decorate`/`buildScenery` 也有 `rock` | 灰色低多边形十二面体 | - [ ] |
+| B40 | 远山与雪顶（`mountain`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`mountain`、`mountain-snow`） | 灰绿大圆锥加白色小圆锥雪顶 | - [ ] |
+| B41 | 沙丘（`dune`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`dune`） | 压扁的橙黄球体，沙漠段 | - [ ] |
+| B42 | 海上浮标（`buoy`） | 建筑 | `createSceneryPlan`、`buildEnvironmentZones`（`buoy`） | 橙红圆台浮标，海岸段水面 | - [ ] |
+| B43 | 远景群山 | 建筑 | `buildBackdrop`（`hills`） | 一圈灰绿大圆锥围在赛道远处 | - [ ] |
+| B44 | 云朵 | 建筑 | `buildBackdrop`（`puffs`） | 半透明白色低多边形球团，每朵四团 | - [ ] |
+| B45 | 天空与太阳 | 建筑 | `game/effects3d.js` `buildSky`（`sky-dome`）、`createEffects` | 渐变蓝天穹顶加太阳光晕，雾效与背景色在 `createRenderer` | - [ ] |
+| B46 | 光照与阴影 | 建筑 | `createRenderer`（半球光、方向光、阴影、色调映射） | 暖白阳光加蓝绿环境光，柔和阴影随画质档位开关 | - [ ] |
+| B47 | 漂移烟与草地尘 | 建筑 | `game/effects3d.js` `createEffects`（`spawnSmoke`、`softDotTexture`） | 白色/土黄柔边圆点粒子，从蜗牛尾部喷出 | - [ ] |
+| B48 | 加速火花 | 建筑 | `createEffects`（`spawnSpark`） | 绿色发光圆点粒子，加速时向后喷 | - [ ] |
+| B49 | 高速速度线 | 建筑 | `createEffects`（`updateSpeedLines`） | 镜头周围白色半透明短线，高速时出现 | - [ ] |
+
+## 菜单（22 项，含面板、HUD 与提示）
+
+菜单结构在 `game/index.html`，样式在 `game/styles.css`，动态内容由 `game/app.js` 的 `syncOverlay`、`drawHud`、`drawDanger` 和 `game/multiplayer.js` 的 `renderRoom`、`renderResults`、`openLeaderboard` 生成。画布本身是 `#game`（3D 画面）与 `#hud`（2D 叠加层），触控区容器是 `#controls`（按钮见 U01–U03）。
+
+| 编号 | 名称 | 类别 | 所在文件/函数 | 当前样子简述 | 换完 |
+| --- | --- | --- | --- | --- | --- |
+| M01 | 开始页说明卡 | 菜单 | `#overlay`、`#overlay-card`、`syncOverlay`（ready 态） | 渐变金色大标题「极速蜗牛」、副标题、玩法说明、按键胶囊、长提示和底部小字（`.credit`），压在 3D 场景上 | - [ ] |
+| M02 | 单机完赛结算卡 | 菜单 | `#overlay`、`#overlay-card`、`syncOverlay`（finished 态） | 名次大标题、用时大字、加速带与近道统计胶囊 | - [ ] |
+| M03 | 联机入口面板 | 菜单 | `#multiplayer-panel`、`#room-entry`、`#nickname`、`#room-code`、`#room-message` | 深绿半透明圆角面板：「和朋友同局」标题、说明、昵称与房间码两个白色输入框、状态消息行；被邀请时面板带 `invited` 样式 | - [ ] |
+| M04 | 房间大厅面板 | 菜单 | `#room-lobby`、`#lobby-code`、`#share-link`、`#player-list`、`#lobby-status`、`renderRoom` | 同上深绿面板：房间码金字、分享链接输入框、动态生成的玩家胶囊列表（彩色圆点加昵称，离线变淡）、状态行 | - [ ] |
+| M05 | 比赛中的房间条 | 菜单 | `#room-bar`、`#room-bar-text` | 顶部居中深色胶囊条，显示房间码/局数/人数 | - [ ] |
+| M06 | 本局名次面板 | 菜单 | `#race-results`、`#results-title`、`#results-meta`、`#results-summary`、`#results-list`、`#score-save-status`、`#results-status`、`renderResults` | 深绿居中面板：动态名次行（名次金字、彩色圆点、昵称、用时），自己一行高亮，含保存成绩状态行 | - [ ] |
+| M07 | 共同排行榜面板 | 菜单 | `#leaderboard-panel`、`#leaderboard-title`、`#leaderboard-status`、`#leaderboard-list`、`openLeaderboard` | 深绿居中面板：动态成绩行（第几条、昵称、本局名次与日期、用时），最快 20 条 | - [ ] |
+| M08 | 刺激设置面板 | 菜单 | `#thrill-panel`、`#thrill-title`、`#thrill-summary`、`syncThrillUi` | 深绿居中面板：画面/声音两行三档选择（按钮见 U05–U10）、当前选择说明行 | - [ ] |
+| M09 | WebGL 失败提示面板 | 菜单 | `#webgl-fallback`、`showWebglFallback` | 深绿居中面板加黄边框，标题加说明；背景退化为蓝绿渐变 | - [ ] |
+| M10 | HUD 进度条 | 菜单 | `game/app.js` `drawHud` | 顶部居中深色胶囊轨道，绿色进度填充，玩家红点与对手彩点标位置 | - [ ] |
+| M11 | HUD 名次框与最近对手提示 | 菜单 | `drawHud` | 左上深色圆角框大字名次（单机「/ 6」，联机显示人数），下方胶囊报最近对手名字与距离 | - [ ] |
+| M12 | HUD 计时框 | 菜单 | `drawHud` | 顶部居中深色圆角框白色大字用时 | - [ ] |
+| M13 | HUD 速度框 | 菜单 | `drawHud` | 右上深色圆角框大字时速，加速时变绿 | - [ ] |
+| M14 | HUD 中央提示字 | 菜单 | `drawHud` | 画面上方大字提示：加速/草地/近道/掉落/危险边缘，以及超越与被超越通知 | - [ ] |
+| M15 | HUD 漂移蓄力条 | 菜单 | `drawHud` | 底部居中细条，黄转绿表示蓄满可冲刺 | - [ ] |
+| M16 | HUD 紧张音效指示 | 菜单 | `drawHud` | 底部居中深色圆角框，文字加彩色强度条（绿/黄/红） | - [ ] |
+| M17 | 倒计时灯与数字 | 菜单 | `drawHud`（countdown 态） | 三个圆灯依次变红，中央大字 3/2/1/GO! 带缩放 | - [ ] |
+| M18 | 危险警告叠加层 | 菜单 | `drawDanger` | 屏幕边缘红色暗角加侧边辉光和三角感叹号标记（身后追赶时为底部三三角） | - [ ] |
+| M19 | 底部操作提示条 | 菜单 | `#hint`、`syncOverlay` | 底部居中深色胶囊小字，写转向/漂移/重开/画质按键 | - [ ] |
+| M20 | 比赛通知条 | 菜单 | `#race-notice`、`updateNotice` | 顶部居中深绿胶囊，如等待结算类通知 | - [ ] |
+| M21 | 连接状态横幅 | 菜单 | `#connection-banner`、`showBanner` | 顶部居中奶黄底棕字横幅，断线/重连时出现 | - [ ] |
+| M22 | 屏幕阅读器状态文本 | 菜单 | `#race-status`（`.sr-only`） | 视觉不可见的实时状态文本，美化时无外观可换，但文案与可见状态要保持一致，列此防漏 | - [ ] |
+
+## 按钮（27 项）
+
+全部为 `game/index.html` 静态按钮，样式在 `game/styles.css`（主按钮绿色渐变胶囊、次按钮 `.quiet` 半透明、触控垫 `.pad` 半透明圆钮、刺激档位按钮选中态绿色）。没有 JS 动态生成的按钮。
+
+| 编号 | 名称 | 类别 | 所在文件/函数 | 当前样子简述 | 换完 |
+| --- | --- | --- | --- | --- | --- |
+| U01 | 左转触控垫（`data-control="left"`） | 按钮 | `game/index.html` `#controls`、`.pad-left` | 左下半透明圆钮，白色 ◀，按下变绿缩小；仅触屏/窄屏显示 | - [ ] |
+| U02 | 右转触控垫（`data-control="right"`） | 按钮 | `#controls`、`.pad-right` | 右下半透明圆钮，白色 ▶，按下变绿缩小 | - [ ] |
+| U03 | 漂移触控垫（`data-control="drift"`） | 按钮 | `#controls`、`.pad-drift` | 右侧黄边半透明圆钮「漂移」，按下变黄 | - [ ] |
+| U04 | 刺激设置入口（`#thrill-button`） | 按钮 | `game/index.html`、`game/app.js` | 右侧深色胶囊钮「刺激设置」，开始页与比赛中都在 | - [ ] |
+| U05 | 画面刺激「强」（`data-thrill-visual="strong"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 半透明圆角钮，选中变绿色渐变 | - [ ] |
+| U06 | 画面刺激「弱」（`data-thrill-visual="weak"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
+| U07 | 画面刺激「关」（`data-thrill-visual="off"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
+| U08 | 声音刺激「强」（`data-thrill-audio="strong"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
+| U09 | 声音刺激「弱」（`data-thrill-audio="weak"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
+| U10 | 声音刺激「关」（`data-thrill-audio="off"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
+| U11 | 刺激设置「完成」（`#thrill-close`） | 按钮 | `#thrill-panel` | 绿色渐变圆角主钮 | - [ ] |
+| U12 | 单机开始（`#start-button`） | 按钮 | `#overlay`、`.actions` | 大号绿色渐变胶囊钮带立体阴影，按下下沉 | - [ ] |
+| U13 | 重新开始（`#restart-button`） | 按钮 | `#overlay`、`.actions` | 同上，完赛后出现 | - [ ] |
+| U14 | 创建房间（`#create-room`） | 按钮 | `#room-entry` | 绿色渐变圆角钮；被邀请进房时降为次按钮样式 | - [ ] |
+| U15 | 加入房间（`#join-room`） | 按钮 | `#room-entry` | 绿色渐变圆角钮 | - [ ] |
+| U16 | 打开排行榜（`#open-leaderboard`） | 按钮 | `#room-entry` | 半透明次按钮「共同排行榜 · 最快 20 条」 | - [ ] |
+| U17 | 复制分享链接（`#copy-link`） | 按钮 | `#room-lobby` | 绿色渐变圆角钮 | - [ ] |
+| U18 | 房主开始（`#start-room`） | 按钮 | `#room-lobby` | 大号绿色渐变主钮「房主开始 · 3 秒倒计时」 | - [ ] |
+| U19 | 离开大厅（`#leave-room`） | 按钮 | `#room-lobby` | 半透明次按钮「离开」 | - [ ] |
+| U20 | 回大厅开下一局（`#next-race`） | 按钮 | `#room-bar` | 房间条里的小号半透明胶囊钮，完赛后出现 | - [ ] |
+| U21 | 退出本局（`#leave-race`） | 按钮 | `#room-bar` | 房间条里的小号半透明胶囊钮 | - [ ] |
+| U22 | 重试保存（`#retry-score-save`） | 按钮 | `#race-results` | 绿色渐变圆角钮，成绩保存失败时出现 | - [ ] |
+| U23 | 名次页看排行榜（`#results-leaderboard`） | 按钮 | `#race-results` | 半透明次按钮「共同排行榜」 | - [ ] |
+| U24 | 名次页回大厅（`#results-next`） | 按钮 | `#race-results` | 大号绿色渐变主钮「回大厅开下一局」 | - [ ] |
+| U25 | 名次页离开房间（`#results-leave`） | 按钮 | `#race-results` | 半透明次按钮「离开房间」 | - [ ] |
+| U26 | 排行榜重新读取（`#leaderboard-refresh`） | 按钮 | `#leaderboard-panel` | 半透明次按钮「重新读取」 | - [ ] |
+| U27 | 排行榜关闭（`#leaderboard-close`） | 按钮 | `#leaderboard-panel` | 绿色渐变圆角主钮「关闭」 | - [ ] |
+
+## 核对记录（#42 盘点时）
+
+- 桌面 1280×800 与手机 390×844 打开首页：开始页说明卡（M01）、联机入口（M03）、单机开始（U12）、创建/加入房间（U14/U15）、打开排行榜（U16）、刺激设置入口（U04）可见；手机尺寸另见触控垫（U01–U03）。截图 `issue42-home-desktop.jpg`、`issue42-home-mobile.jpg`。
+- 点击刺激设置入口打开面板（M08、U05–U11），桌面与手机各一张：`issue42-thrill-desktop.jpg`、`issue42-thrill-mobile.jpg`。
+- 排行榜面板（M07、U26/U27）本地静态预览打开核对（榜单数据需 Worker，截图里状态行为预览说明）：`issue42-leaderboard-desktop.jpg`。
+- 比赛中画面（demo 定位）核对玩家/对手蜗牛、赛道、护栏、路边布景与 HUD（M10–M16）：`issue42-race-desktop.jpg`、`issue42-race-mobile.jpg`；城市段核对楼房与路灯（B23/B24/B29）：`issue42-city-desktop.jpg`。
+- 完赛页核对结算卡（M02）与重新开始（U13）：`issue42-finish-desktop.jpg`。
+- 未在本地静态预览里实际进入的：真实联机大厅/名次/房间条（M04–M06、U17–U25，需 Worker 房间服务）、WebGL 失败面板（M09，需禁用 WebGL）、倒计时与危险叠加的动态瞬间（M17/M18）。这些按源码逐项列入，整合美化时需在联机环境再复核一次。
