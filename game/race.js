@@ -650,15 +650,19 @@
               Array.isArray(options.linkedSwitches) ? options.linkedSwitches : undefined)
           : null,
       // Periodic lifting bridges (#53), same boundary: only when
-      // configured (the ?bridge validation scene), never in a room,
-      // so server validation, results and the leaderboard are
-      // unchanged.  Multiplayer forcing off is locked by tests.
-      // Levels 1-2 never carry the periodic rule (#54: no periodic
-      // rule before level 4), even if a caller asks for bridges.
-      periodicBridges: !level && !options.multiplayer && options.periodicBridges && PeriodicBridge
-        ? PeriodicBridge.createPeriodicBridges(
-            Array.isArray(options.periodicBridges) ? options.periodicBridges : undefined)
-        : null,
+      // configured (the ?bridge validation scene, or a level whose
+      // config carries bridges -- levels 4-5 since the 2026-12-18
+      // rewrite), never in a room, so server validation, results
+      // and the leaderboard are unchanged.  Multiplayer forcing
+      // off is locked by tests.  Levels 1-3 carry no bridges in
+      // their config, so they never get the periodic rule.
+      periodicBridges: level
+        ? (level.bridges && level.bridges.length && PeriodicBridge
+            ? PeriodicBridge.createPeriodicBridges(level.bridges) : null)
+        : !options.multiplayer && options.periodicBridges && PeriodicBridge
+          ? PeriodicBridge.createPeriodicBridges(
+              Array.isArray(options.periodicBridges) ? options.periodicBridges : undefined)
+          : null,
       // Same-race snails arrive from the room server, never from local AI.
       rivals: options.multiplayer ? []
         : RIVAL_DEFS.map((d) => ({ ...d, position: d.grid, x: d.lane, speed: 0, finishedMs: null })),

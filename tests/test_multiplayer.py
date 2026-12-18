@@ -16,7 +16,7 @@ class MultiplayerPageAndWorkerTests(unittest.TestCase):
         html = read("game", "index.html")
         client = read("game", "multiplayer.js")
         for text in (
-            "单机开始", "创建房间", "加入房间", "输入 6 位房间码", "复制分享链接",
+            "单机正式赛道（不解锁关卡）", "创建房间", "加入房间", "输入 6 位房间码", "复制分享链接",
             'id="nickname"', 'id="player-list"', 'id="start-room"',
             'id="connection-banner"', 'src="multiplayer.js"',
         ):
