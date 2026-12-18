@@ -12,23 +12,23 @@
   <canvas id="game" aria-label="极速蜗牛真 3D 比赛画面：镜头跟在蜗牛身后，赛道向远处延伸"></canvas>
   <canvas id="hud" aria-hidden="true"></canvas>
   <section id="webgl-fallback" role="alert" hidden>
-    <h2>真 3D 画面未能启动</h2>
+    <h2>⚠ 真 3D 画面未能启动</h2>
     <p>当前浏览器没有成功启用 WebGL，所以赛道暂时画不出来。比赛状态没有被改动；请刷新重试，或换用支持 WebGL 的电脑/手机浏览器打开。</p>
   </section>
 
   <div id="controls" aria-label="比赛操作">
-    <button type="button" class="pad pad-left" data-control="left" aria-label="左转">◀</button>
-    <button type="button" class="pad pad-right" data-control="right" aria-label="右转">▶</button>
-    <button type="button" class="pad pad-drift" data-control="drift">漂移</button>
+    <button type="button" class="pad pad-left" data-control="left" aria-label="左转"><span class="pad-arrow" aria-hidden="true">◀</span><span class="pad-label">左转</span></button>
+    <button type="button" class="pad pad-right" data-control="right" aria-label="右转"><span class="pad-arrow" aria-hidden="true">▶</span><span class="pad-label">右转</span></button>
+    <button type="button" class="pad pad-drift" data-control="drift"><span aria-hidden="true">↷</span><span class="pad-label">漂移</span></button>
   </div>
 
   <button id="thrill-button" type="button" aria-haspopup="dialog"
-    aria-controls="thrill-panel">刺激设置</button>
+    aria-controls="thrill-panel">⚙ 刺激设置</button>
 
   <section id="thrill-panel" role="dialog" aria-modal="false"
     aria-labelledby="thrill-title" hidden>
     <div class="room-heading">
-      <h2 id="thrill-title">画面声音刺激</h2>
+      <h2 id="thrill-title">⚙ 画面声音刺激</h2>
       <span>只影响紧张感</span>
     </div>
     <p class="room-guide">快掉下去或对手逼近时的提醒强弱，画面和声音分开调。调弱或关掉不改变赛道、对手和掉落规则，关掉也能正常完赛；选择会保存在这台设备上。</p>
@@ -50,7 +50,7 @@
     </div>
     <p id="thrill-summary" role="status" aria-live="polite"></p>
     <div class="room-row">
-      <button id="thrill-close" type="button">完成</button>
+      <button id="thrill-close" type="button">✓ 完成</button>
     </div>
   </section>
 
@@ -60,8 +60,8 @@
   <div id="overlay">
     <section id="overlay-card" aria-label="比赛说明"></section>
     <div class="actions">
-      <button id="start-button" type="button">单机开始</button>
-      <button id="restart-button" type="button" hidden>重新开始</button>
+      <button id="start-button" type="button">▶ 单机开始</button>
+      <button id="restart-button" type="button" hidden>↻ 重新开始</button>
     </div>
     <p class="credit">代码生成的原创 3D 赛道与角色，不使用外部素材。手机按屏幕左/右转向，另有单独的漂移按钮；蜗牛自动前进，先到终点者赢，靠走线、漂移、绿色加速箭头和近道取胜。</p>
   </div>
@@ -69,83 +69,83 @@
   <section id="multiplayer-panel" aria-label="和朋友同一局比赛">
     <div id="room-entry">
       <div class="room-heading">
-        <h2>和朋友同局</h2>
+        <h2>👥 和朋友同局</h2>
         <span>填昵称就行，不用注册</span>
       </div>
       <p class="room-guide">建房后复制分享链接发给朋友，人到齐由房主开始；有链接或房间码的直接加入。跑完看本局名次，再回大厅开下一局。</p>
       <div class="room-row">
         <label class="sr-only" for="nickname">昵称</label>
         <input id="nickname" maxlength="12" autocomplete="nickname" placeholder="你的昵称">
-        <button id="create-room" type="button">创建房间</button>
+        <button id="create-room" type="button">＋ 创建房间</button>
       </div>
       <div class="room-row">
         <label class="sr-only" for="room-code">房间码</label>
         <input id="room-code" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="输入 6 位房间码">
-        <button id="join-room" type="button">加入房间</button>
+        <button id="join-room" type="button">➜ 加入房间</button>
       </div>
       <p id="room-message" role="status" aria-live="polite"></p>
       <div class="room-row">
-        <button id="open-leaderboard" class="quiet" type="button">共同排行榜 · 最快 20 条</button>
+        <button id="open-leaderboard" class="quiet" type="button">★ 共同排行榜 · 最快 20 条</button>
       </div>
     </div>
 
     <div id="room-lobby" hidden>
       <div class="room-heading">
-        <h2>房间大厅</h2>
+        <h2>🏠 房间大厅</h2>
         <strong id="lobby-code"></strong>
       </div>
       <div class="room-row">
         <label class="sr-only" for="share-link">分享链接</label>
         <input id="share-link" readonly>
-        <button id="copy-link" type="button">复制分享链接</button>
+        <button id="copy-link" type="button">⧉ 复制分享链接</button>
       </div>
       <p class="room-guide">蜗牛自动前进 · 电脑 ← / → 或 A / D 转向、空格漂移/刹车 · 手机按屏幕左/右转向，另有单独的漂移按钮。</p>
       <ul id="player-list" aria-label="房间玩家"></ul>
       <p id="lobby-status" role="status" aria-live="polite"></p>
       <div class="room-row room-actions">
-        <button id="start-room" type="button">房主开始 · 3 秒倒计时</button>
-        <button id="leave-room" class="quiet" type="button">离开</button>
+        <button id="start-room" type="button">▶ 房主开始 · 3 秒倒计时</button>
+        <button id="leave-room" class="quiet" type="button">← 离开</button>
       </div>
     </div>
   </section>
 
   <div id="room-bar" hidden>
     <span id="room-bar-text"></span>
-    <button id="next-race" type="button" hidden>回大厅开下一局</button>
-    <button id="leave-race" type="button">退出本局</button>
+    <button id="next-race" type="button" hidden>↻ 回大厅开下一局</button>
+    <button id="leave-race" class="quiet" type="button">← 退出本局</button>
   </div>
   <p id="race-notice" hidden></p>
   <p id="connection-banner" role="alert" hidden></p>
 
   <section id="race-results" aria-labelledby="results-title" hidden>
     <div class="room-heading">
-      <h2 id="results-title">本局名次</h2>
+      <h2 id="results-title">🏁 本局名次</h2>
       <span id="results-meta"></span>
     </div>
     <p id="results-summary"></p>
     <ol id="results-list" aria-label="所有参赛朋友的名次"></ol>
     <p id="score-save-status" role="status" aria-live="polite"></p>
     <div class="room-row">
-      <button id="retry-score-save" type="button" hidden>重试保存</button>
-      <button id="results-leaderboard" class="quiet" type="button">共同排行榜</button>
+      <button id="retry-score-save" type="button" hidden>↻ 重试保存</button>
+      <button id="results-leaderboard" class="quiet" type="button">★ 共同排行榜</button>
     </div>
     <p id="results-status" role="status" aria-live="polite"></p>
     <div class="room-row room-actions">
-      <button id="results-next" type="button">回大厅开下一局</button>
-      <button id="results-leave" class="quiet" type="button">离开房间</button>
+      <button id="results-next" type="button">▶ 回大厅开下一局</button>
+      <button id="results-leave" class="quiet" type="button">← 离开房间</button>
     </div>
   </section>
 
   <section id="leaderboard-panel" aria-labelledby="leaderboard-title" hidden>
     <div class="room-heading">
-      <h2 id="leaderboard-title">共同排行榜</h2>
+      <h2 id="leaderboard-title">★ 共同排行榜</h2>
       <span>所有朋友同一份 · 最快 20 条</span>
     </div>
     <p id="leaderboard-status" role="status" aria-live="polite"></p>
     <ol id="leaderboard-list" aria-label="共同排行榜成绩"></ol>
     <div class="room-row room-actions">
-      <button id="leaderboard-refresh" class="quiet" type="button">重新读取</button>
-      <button id="leaderboard-close" type="button">关闭</button>
+      <button id="leaderboard-refresh" class="quiet" type="button">↻ 重新读取</button>
+      <button id="leaderboard-close" type="button">✓ 关闭</button>
     </div>
   </section>
 

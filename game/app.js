@@ -128,6 +128,38 @@
     ctx.roundRect(x, y, w, h, r);
     ctx.fill();
   }
+  /* HUD panels (#45 M10-M18): deep-green candy boxes with a cream
+   * edge and a soft drop shadow, matching the cream menu cards so
+   * the HUD reads as part of the same game, not a debug overlay.
+   * White text on this green is > 10:1; labels are cream. */
+  function hudPanel(x, y, w, h, r = 18) {
+    roundRect(x, y + 4, w, h, r, "rgba(43,26,10,.38)");
+    const grad = ctx.createLinearGradient(x, y, x, y + h);
+    grad.addColorStop(0, "rgba(24,77,50,.94)");
+    grad.addColorStop(1, "rgba(12,48,32,.94)");
+    roundRect(x, y, w, h, r, grad);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(255,246,223,.92)";
+    ctx.beginPath();
+    ctx.roundRect(x + 1.25, y + 1.25, w - 2.5, h - 2.5, Math.max(4, r - 1));
+    ctx.stroke();
+    roundRect(x + 10, y + 5, Math.max(0, w - 20), 4, 2, "rgba(255,255,255,.28)");
+  }
+  /* A centred message on a cream pill: shape + words, never colour
+   * alone, readable over sky, grass and road alike. */
+  function pillText(str, cx, cy, size, ink, edge) {
+    ctx.font = `900 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const w = Math.min(W - 24, ctx.measureText(str).width + size * 1.5);
+    const h = size * 1.75;
+    roundRect(cx - w / 2, cy - h / 2 + 4, w, h, h / 2, "rgba(43,26,10,.35)");
+    roundRect(cx - w / 2, cy - h / 2, w, h, h / 2, "rgba(255,246,223,.96)");
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = edge;
+    ctx.beginPath();
+    ctx.roundRect(cx - w / 2 + 1.5, cy - h / 2 + 1.5, w - 3, h - 3, h / 2 - 1);
+    ctx.stroke();
+    text(str, cx, cy + 1, size, ink, "center", 900);
+  }
   function circle(x, y, r, fill) {
     ctx.fillStyle = fill;
     ctx.beginPath();
@@ -188,10 +220,13 @@
       ctx.lineTo(mx + size * 0.92, my + size * 0.78);
       ctx.lineTo(mx - size * 0.92, my + size * 0.78);
       ctx.closePath();
-      ctx.fillStyle = "rgba(190,18,18,.92)";
+      ctx.fillStyle = "rgba(190,18,18,.95)";
       ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#fff6df";
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#7a1f12";
       ctx.stroke();
       text("!", mx, my + size * 0.28, size * 1.05, "#ffffff", "center", 900);
     } else if (d.reason === "rival" || d.reason === "both") {
@@ -221,38 +256,52 @@
 
     const pad = clamp(W * 0.025, 12, 30);
     const progress = clamp((state.position - 1600) / (R.FINISH_Z - 1600), 0, 1);
-    const railW = Math.min(W * 0.52, 560);
+    const railW = Math.min(W * (W < 560 ? 0.42 : 0.52), 560);
     const railX = W / 2 - railW / 2;
     const railY = pad + 6;
-    roundRect(railX - 8, railY - 9, railW + 16, 18, 9, "rgba(8,30,20,.5)");
-    roundRect(railX, railY - 3, railW, 6, 3, "rgba(255,255,255,.35)");
-    roundRect(railX, railY - 3, railW * progress, 6, 3, "#3dff9a");
-    for (const rival of state.rivals) {
-      circle(
-        railX + railW * clamp((rival.position - 1600) / (R.FINISH_Z - 1600), 0, 1),
-        railY, 5, rival.color || "#3b82c4",
-      );
+    hudPanel(railX - 14, railY - 13, railW + 28, 26, 13);
+    roundRect(railX, railY - 4, railW, 8, 4, "rgba(255,246,223,.4)");
+    const fillGrad = ctx.createLinearGradient(railX, 0, railX + railW, 0);
+    fillGrad.addColorStop(0, "#8ff0ae");
+    fillGrad.addColorStop(1, "#2fbf63");
+    if (progress > 0) roundRect(railX, railY - 4, Math.max(8, railW * progress), 8, 4, fillGrad);
+    // Chequered finish flag at the right end: the goal is a shape,
+    // not just the end of a coloured bar.
+    for (let fy = 0; fy < 2; fy++) for (let fx = 0; fx < 3; fx++) {
+      ctx.fillStyle = (fx + fy) % 2 ? "#21351c" : "#fffdf4";
+      ctx.fillRect(railX + railW + 2 + fx * 4, railY - 8 + fy * 4, 4, 4);
     }
-    circle(railX + railW * progress, railY, 7.5, "#e85d3f");
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = "#fff";
+    text("终点", railX + railW + 8, railY + 11, 10, "#fff6df", "center", 900);
+    for (const rival of state.rivals) {
+      const rx = railX + railW * clamp((rival.position - 1600) / (R.FINISH_Z - 1600), 0, 1);
+      circle(rx, railY, 5.5, rival.color || "#3b82c4");
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = "#fff6df";
+      ctx.beginPath();
+      ctx.arc(rx, railY, 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    circle(railX + railW * progress, railY, 9, "#e83e2f");
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#fff6df";
     ctx.beginPath();
-    ctx.arc(railX + railW * progress, railY, 7.5, 0, Math.PI * 2);
+    ctx.arc(railX + railW * progress, railY, 9, 0, Math.PI * 2);
     ctx.stroke();
+    text("你", railX + railW * progress, railY + 0.5, 10, "#ffffff", "center", 900);
 
     const big = clamp(Math.min(W, H) * 0.085, 34, 68);
-    roundRect(pad - 8, pad + 14, big * 1.75, big * 1.42, 16, "rgba(8,30,20,.52)");
-    roundRect(W - pad - big * 1.62, pad + 14, big * 1.7, big * 1.42, 16, "rgba(8,30,20,.52)");
-    roundRect(W / 2 - big * 1.05, pad + 18, big * 2.1, big * 0.78, 14, "rgba(8,30,20,.52)");
+    hudPanel(pad - 8, pad + 14, big * 1.95, big * 1.42, 20);
+    hudPanel(W - pad - big * 1.87, pad + 14, big * 1.95, big * 1.42, 20);
+    hudPanel(W / 2 - big * 1.05, pad + 18, big * 2.1, big * 0.78, 18);
     if (state.multiplayer) {
       text(`${state.rivals.length + 1}`, pad + big * 0.42, pad + big * 0.62, big, "#ffffff", "center", 900);
-      text("人同局", pad + big * 0.42, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
+      text("人同局", pad + big * 0.42, pad + big * 1.22, 13, "#fff6df");
     } else {
       const rankFlash = state.rankNoticeSeconds > 0
         ? (state.rankDelta > 0 ? "#3dff9a" : "#ffd166") : "#ffffff";
       text(`${R.racePosition(state)}`, pad + big * 0.42, pad + big * 0.62, big, rankFlash, "center", 900);
-      text("/ 6", pad + big * 1.02, pad + big * 0.78, big * 0.42, "rgba(255,255,255,.85)", "left", 800);
-      text("名次", pad + big * 0.42, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
+      text("/ 6", pad + big * 0.98, pad + big * 0.78, big * 0.42, "#fff6df", "left", 800);
+      text("🏁 名次", pad + big * 0.42, pad + big * 1.22, 13, "#fff6df");
       // Nearest-rival gap pill (#28) under the rank box: who is
       // chasing you, or who you are chasing, and by how much.
       // 260 track units read as about a metre at the HUD speed scale.
@@ -266,7 +315,7 @@
         ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
         const w = Math.min(W - pad * 2, ctx.measureText(label).width + 34);
         const y = pad + big * 1.42 + 22;
-        roundRect(pad - 8, y - size * 0.85, w, size * 1.7, size * 0.85, "rgba(8,30,20,.52)");
+        hudPanel(pad - 8, y - size * 0.95, w, size * 1.9, size * 0.95);
         circle(pad + 8, y, size * 0.34, nearest.color || "#3b82c4");
         text(label, pad + 8 + size * 0.62, y, size, "#ffffff", "left", 800);
       }
@@ -274,9 +323,9 @@
 
     text(fmt(state.elapsedMs), W / 2, pad + 42, clamp(big * 0.62, 24, 42), "#ffffff", "center", 900);
     const kmh = Math.round(state.speed / R.MAX_SPEED * 118);
-    text(`${kmh}`, W - pad - big * 0.82, pad + big * 0.62, big,
+    text(`${kmh}`, W - pad - big * 0.9, pad + big * 0.62, big,
       state.boostSeconds > 0 ? "#3dff9a" : "#ffffff", "center", 900);
-    text("km/h", W - pad - big * 0.82, pad + big * 1.22, 13, "rgba(255,255,255,.85)");
+    text("速度 km/h", W - pad - big * 0.9, pad + big * 1.22, 13, "#fff6df");
 
     // Falling (#26) outranks every other note: say what happened and
     // that the race continues from the safe point under guardrails.
@@ -294,8 +343,9 @@
       const noteSize = Math.min(
         clamp(Math.min(W, H) * (alarming ? 0.05 : 0.045), 18, alarming ? 38 : 34),
         (W - 28) / Math.max(1, note.length));
-      text(note, W / 2, H * (state.multiplayer ? 0.25 : 0.17), noteSize,
-        alarming || state.surface === "grass" ? "#ffd166" : "#3dff9a", "center", 900);
+      pillText(note, W / 2, H * (state.multiplayer ? 0.25 : 0.17), noteSize,
+        alarming ? "#a62b12" : state.surface === "grass" ? "#8a4b00" : "#14632f",
+        alarming ? "#b91c1c" : state.surface === "grass" ? "#b97a06" : "#0f5a2e");
     }
 
     // Rank change notice (#28): big, brief, below the note line so
@@ -307,9 +357,9 @@
         : `▼ 被超过了 · 第 ${R.racePosition(state)} 名`;
       ctx.save();
       ctx.globalAlpha = clamp(state.rankNoticeSeconds / 0.45, 0, 1);
-      text(label, W / 2, H * 0.245,
-        clamp(Math.min(W, H) * 0.055, 22, 44),
-        gained ? "#3dff9a" : "#ffd166", "center", 900);
+      pillText(label, W / 2, H * 0.245,
+        clamp(Math.min(W, H) * 0.05, 20, 40),
+        gained ? "#14632f" : "#8a4b00", gained ? "#0f5a2e" : "#b97a06");
       ctx.restore();
     }
 
@@ -317,19 +367,26 @@
       const width = clamp(W * 0.28, 150, 280);
       const x = W / 2 - width / 2;
       const y = H - clamp(H * 0.16, 92, 132);
-      roundRect(x, y, width, 11, 6, "rgba(10,35,22,.58)");
-      roundRect(x + 2, y + 2, (width - 4) * clamp(state.driftCharge / 0.65, 0, 1), 7, 4,
+      hudPanel(x - 8, y - 24, width + 16, 42, 16);
+      text(state.driftCharge >= 0.65 ? "漂移蓄力 · 满了，松开冲刺！" : "漂移蓄力",
+        W / 2, y - 12, 13, "#fff6df", "center", 900);
+      roundRect(x, y, width, 12, 6, "rgba(255,246,223,.4)");
+      const driftFill = (width - 4) * clamp(state.driftCharge / 0.65, 0, 1);
+      if (driftFill > 0) roundRect(x + 2, y + 2, Math.max(8, driftFill), 8, 4,
         state.driftCharge >= 0.65 ? "#3dff9a" : "#ffcf4d");
+      for (let tick = 1; tick < 4; tick++) {
+        roundRect(x + width * tick / 4 - 1, y + 1, 2, 10, 1, "rgba(12,48,32,.55)");
+      }
     }
 
     // Sound-state indicator (#30): tension level, heartbeat rate and
     // whether audio is unlocked, so the sound is observable too.
     if (dangerAudio && state.phase === "running") {
       const audio = dangerAudio.getDebugState();
-      const w = Math.min(216, W - 24);
+      const w = Math.min(216, W < 560 ? W - 216 : W - 24);
       const x = W / 2 - w / 2;
       const y = H - 88;
-      roundRect(x, y, w, 40, 12, "rgba(8,30,20,.55)");
+      hudPanel(x, y, w, 42, 16);
       const label = !audio.enabled ? "紧张音效 · 已关闭"
         : !audio.supported ? "紧张音效 · 浏览器不支持"
         : !audio.unlocked ? "紧张音效 · 点击后启用"
@@ -337,10 +394,10 @@
         : audio.params.effectiveLevel > 0.02
           ? `紧张音效（${Thrill.LEVEL_LABELS[thrill.audio]}）${Math.round(audio.params.effectiveLevel * 100)}% · 心跳 ${audio.params.heartbeatBpm}`
           : `紧张音效（${Thrill.LEVEL_LABELS[thrill.audio]}）0% · 安静`;
-      text(label, W / 2, y + 13, 13, "#ffffff", "center", 800);
-      roundRect(x + 12, y + 26, w - 24, 7, 4, "rgba(255,255,255,.3)");
+      text(label, W / 2, y + 13, W < 560 ? 11.5 : 13, "#ffffff", "center", 800);
+      roundRect(x + 12, y + 27, w - 24, 7, 4, "rgba(255,246,223,.4)");
       if (audio.params.effectiveLevel > 0.01) {
-        roundRect(x + 12, y + 26,
+        roundRect(x + 12, y + 27,
           (w - 24) * clamp(audio.params.effectiveLevel, 0, 1), 7, 4,
           audio.params.effectiveLevel > 0.65 ? "#ff5d47"
             : audio.params.effectiveLevel > 0.3 ? "#ffd166" : "#3dff9a");
@@ -349,15 +406,29 @@
 
     if (state.phase === "countdown") {
       const n = Math.ceil(state.countdown - 0.6);
+      hudPanel(W / 2 - 96, H * 0.2 - 32, 192, 64, 32);
       for (let i = 0; i < 3; i++) {
-        circle(W / 2 + (i - 1) * 54, H * 0.2, 19,
-          i < 3 - n + 1 ? "#e6392f" : "rgba(20,30,25,.65)");
+        const lit = i < 3 - n + 1;
+        circle(W / 2 + (i - 1) * 54, H * 0.2, 21, lit ? "#e6392f" : "rgba(255,246,223,.28)");
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#fff6df";
+        ctx.beginPath();
+        ctx.arc(W / 2 + (i - 1) * 54, H * 0.2, 21, 0, Math.PI * 2);
+        ctx.stroke();
+        if (lit) circle(W / 2 + (i - 1) * 54 - 7, H * 0.2 - 7, 6, "rgba(255,255,255,.75)");
       }
       const frac = 1 - ((state.countdown - 0.6) % 1);
       const scale = 1 + Math.max(0, 0.35 - frac) * 1.4;
-      text(n > 0 ? String(n) : "GO!", W / 2, H * 0.38,
-        clamp(Math.min(W, H) * 0.24, 80, 190) * scale,
-        n > 0 ? "#ffffff" : "#3dff9a", "center", 900);
+      const countSize = clamp(Math.min(W, H) * 0.24, 80, 190) * scale;
+      circle(W / 2, H * 0.38, countSize * 0.44, n > 0 ? "rgba(255,246,223,.95)" : "rgba(47,191,99,.96)");
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = n > 0 ? "#5b3a1e" : "#0f5a2e";
+      ctx.beginPath();
+      ctx.arc(W / 2, H * 0.38, countSize * 0.44, 0, Math.PI * 2);
+      ctx.stroke();
+      text(n > 0 ? String(n) : "GO!", W / 2, H * 0.38 + 2,
+        countSize * (n > 0 ? 0.72 : 0.46),
+        n > 0 ? "#b02a12" : "#0d2f16", "center", 900);
     }
   }
 
@@ -381,7 +452,7 @@
     } else if (state.phase === "ready") {
       overlay.hidden = false;
       overlayCard.innerHTML = `
-        <p class="kicker">花园大奖赛 · 真 3D 赛道 · 6 只蜗牛</p>
+        <p class="kicker">🐌 花园大奖赛 · 真 3D 赛道 · 6 只蜗牛</p>
         <h1>极速蜗牛</h1>
         <p class="lead">自动前进，先到终点者赢。靠走线、漂移、绿色加速箭头和木板桥近道取胜——冲进草地会慢得像真蜗牛。</p>
         <div class="keys">
@@ -402,12 +473,12 @@
       const medal = ["冠军！花园里最快的蜗牛", "第二名，就差一个弯", "第三名，站上花盆领奖台"][place - 1]
         || `第 ${place} 名完赛`;
       overlayCard.innerHTML = `
-        <p class="kicker">到达终点</p>
+        <p class="kicker">🏁 到达终点</p>
         <h1 class="result">${medal}</h1>
         <p class="big-time">${fmt(state.elapsedMs)} 秒</p>
         <div class="keys">
-          <span>绿色加速箭头 <b>${state.boostsHit.length} / 4</b></span>
-          <span>木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>
+          <span>➤ 绿色加速箭头 <b>${state.boostsHit.length} / 4</b></span>
+          <span>🌉 木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>
         </div>`;
       startButton.hidden = true;
       restartButton.hidden = false;
