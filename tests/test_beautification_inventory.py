@@ -47,7 +47,10 @@ class BeautificationInventoryTests(unittest.TestCase):
         self.assertIn("合计 117 项", self.doc)
 
     def test_every_row_has_a_checkbox(self):
-        self.assertEqual(117, self.doc.count("| - [ ] |"))
+        # #43 ticked the 19 people rows; the rest stay unchecked.
+        self.assertEqual(117, self.doc.count("| - [ ] |")
+                         + self.doc.count("| - [x] |"))
+        self.assertEqual(19, self.doc.count("| - [x] |"))
 
     def test_old_look_need_not_be_kept(self):
         self.assertIn("旧样子不用保留", self.doc)

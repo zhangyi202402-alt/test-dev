@@ -147,25 +147,48 @@ function textTexture(text, background, foreground = "#ffffff") {
   });
 }
 
-function labelTexture(text) {
+function labelTexture(text, accent = "#ffd166") {
+  // P18 (#43): glossy pill name plate -- warm gradient, accent dot,
+  // soft outline and a little pointer towards the snail below.
   const canvas = document.createElement("canvas");
-  canvas.width = 384;
-  canvas.height = 96;
+  canvas.width = 512;
+  canvas.height = 140;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "rgba(7,32,25,.78)";
+  const grad = ctx.createLinearGradient(0, 10, 0, 104);
+  grad.addColorStop(0, "rgba(24,84,58,.92)");
+  grad.addColorStop(1, "rgba(7,40,28,.94)");
+  ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.roundRect(8, 14, 368, 68, 34);
+  ctx.roundRect(10, 12, 492, 88, 44);
   ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.65)";
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(255,255,255,.85)";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(232, 98);
+  ctx.lineTo(280, 98);
+  ctx.lineTo(256, 132);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(7,40,28,.94)";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(62, 56, 24, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.9)";
+  ctx.lineWidth = 4;
   ctx.stroke();
   ctx.fillStyle = "#ffffff";
-  ctx.font = "900 38px system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif";
+  ctx.font = "900 44px system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, 192, 50, 340);
+  ctx.shadowColor = "rgba(0,0,0,.35)";
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 2;
+  ctx.fillText(text, 282, 58, 380);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }
 
@@ -509,21 +532,71 @@ function buildEnvironmentZones(world, race, track3d) {
     const p = pointFor(item, 10.6, item.offset + Math.sign(item.offset) * 0.09);
     setInstanceTransform(mesh, i, p, { x: 8.5, y: 0.65, z: 24 }, -p.heading);
   }, { castShadow: true, name: "spectator-roof" });
+  // P08 (#43): spectators are little people now, not coloured balls --
+  // capsule bodies in bright clothes, skin-tone heads, hair caps and
+  // raised cheering arms on every third fan.  Still fully instanced.
   const crowd = [];
   byKind("spectator-stand").forEach((item) => {
     for (let n = 0; n < 30; n++) crowd.push({ ...item, crowdIndex: n });
   });
-  chunkedInstanced(group, crowd, new THREE.SphereGeometry(0.52, 6, 5), std(0xffffff, 0.72), (mesh, i, item) => {
+  const crowdPoint = (item, lift) => {
     const row = Math.floor(item.crowdIndex / 10);
     const along = (item.crowdIndex % 10 - 4.5) * 2.05;
-    const base = pointFor(item, 3.25 + row * 1.55, item.offset + Math.sign(item.offset) * row * 0.055);
-    setInstance(mesh, i, {
+    const base = pointFor(item, lift + row * 1.55,
+      item.offset + Math.sign(item.offset) * row * 0.055);
+    return {
       x: base.x + base.forward.x * along,
       y: base.y,
       z: base.z + base.forward.z * along,
-    }, 1, item.segment + item.crowdIndex);
-    mesh.setColorAt(i, new THREE.Color([0xe85d3f, 0x3b82c4, 0xf2c14e, 0x55a868, 0xef6fae][item.crowdIndex % 5]));
-  }, { name: "spectator-crowd" });
+      heading: base.heading,
+      right: base.right,
+      forward: base.forward,
+    };
+  };
+  const crowdMaterial = (roughness) => {
+    const mat = std(0xffffff, roughness);
+    if (characterEnvTexture) mat.envMap = characterEnvTexture;
+    mat.envMapIntensity = 0.55;
+    return mat;
+  };
+  const clothes = [0xe85d3f, 0x3b82c4, 0xf2c14e, 0x55a868, 0xef6fae, 0x9b5de5, 0x2ec4b6, 0xf08c2e];
+  const skins = [0xffd9b3, 0xf2b98a, 0xc68642, 0x8d5524, 0xffe0bd];
+  const hairs = [0x2b2118, 0x5a3a1e, 0x8a5a2b, 0xd9a441, 0x777777, 0xb23a48];
+  chunkedInstanced(group, crowd, new THREE.CapsuleGeometry(0.46, 0.78, 4, 10),
+    crowdMaterial(0.62), (mesh, i, item) => {
+      const p = crowdPoint(item, 3.42);
+      setInstance(mesh, i, p, 1.12, item.segment + item.crowdIndex);
+      mesh.setColorAt(i, new THREE.Color(clothes[(item.crowdIndex + item.segment) % clothes.length]));
+    }, { name: "spectator-crowd" });
+  chunkedInstanced(group, crowd, new THREE.SphereGeometry(0.47, 14, 11),
+    crowdMaterial(0.48), (mesh, i, item) => {
+      const p = crowdPoint(item, 4.48);
+      setInstance(mesh, i, p, 1.12, item.segment + item.crowdIndex);
+      mesh.setColorAt(i, new THREE.Color(skins[(item.crowdIndex * 3 + item.segment) % skins.length]));
+    }, { name: "spectator-head" });
+  chunkedInstanced(group, crowd, new THREE.SphereGeometry(0.5, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    crowdMaterial(0.58), (mesh, i, item) => {
+      const p = crowdPoint(item, 4.6);
+      // Hair cap tilted slightly back so faces stay visible.
+      setInstanceTransform(mesh, i, p, { x: 1.12, y: 1.05, z: 1.12 },
+        -p.heading, 0, -0.28);
+      mesh.setColorAt(i, new THREE.Color(hairs[(item.crowdIndex * 5 + item.segment) % hairs.length]));
+    }, { name: "spectator-hair" });
+  const cheering = crowd.filter((item) => item.crowdIndex % 3 === 0);
+  for (const sideSign of [-1, 1]) {
+    chunkedInstanced(group, cheering, new THREE.CapsuleGeometry(0.15, 0.85, 3, 8),
+      crowdMaterial(0.55), (mesh, i, item) => {
+        const base = crowdPoint(item, 4.25);
+        const p = {
+          x: base.x + base.right.x * sideSign * 0.72,
+          y: base.y,
+          z: base.z + base.right.z * sideSign * 0.72,
+        };
+        setInstanceTransform(mesh, i, p, { x: 1, y: 1, z: 1 },
+          -base.heading, sideSign * 0.65);
+        mesh.setColorAt(i, new THREE.Color(skins[(item.crowdIndex * 3 + item.segment) % skins.length]));
+      }, { name: "spectator-arm" });
+  }
 
   // Open rock tunnel: high arches and side walls, with slots so the
   // follow camera and road remain readable (no new lighting in #21).
@@ -951,114 +1024,430 @@ function buildTrackMeshes(world, race, track3d) {
   return { group, boostMaterial, boostPads, sceneryPlan: environment.sceneryPlan };
 }
 
+// #43 character materials: PBR physical surfaces -- clearcoat candy
+// shells, sheen-soft skin (subsurface approximation), glossy eyes.
+// The environment reflection texture is built once in createRenderer
+// and applied to character materials only, so buildings/menus keep
+// their existing look until their own beautification issues.
+let characterEnvTexture = null;
+
 function material(color, roughness = 0.62) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02 });
+}
+
+function characterMaterial(color, options = {}) {
+  const mat = new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.5,
+    metalness: 0,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.35,
+    sheen: 0.35,
+    sheenRoughness: 0.6,
+    sheenColor: new THREE.Color(0xffe8c8),
+    envMapIntensity: 0.62,
+    ...options,
+  });
+  if (characterEnvTexture) mat.envMap = characterEnvTexture;
+  return mat;
+}
+
+// P01-P07 (#43): one look per racer -- body tint, accent, shell
+// pattern and head accessory differ so every snail reads at a glance
+// from the follow camera (shell pattern + accessory silhouette) and
+// from the front (iris colour, blush, goggle frame).
+const CHARACTER_LOOKS = {
+  player: { body: 0xffd166, belly: 0xfff0c2, accent: 0x1f7fc4, iris: 0x5a3a1e, pattern: "stars", accessory: "scarf" },
+  "小蓝": { body: 0xffe3b3, belly: 0xfff6e0, accent: 0x38a8dd, iris: 0x1d5e9e, pattern: "waves", accessory: "droplet" },
+  "阿紫": { body: 0xffe0ec, belly: 0xfff2f7, accent: 0xb678e8, iris: 0x6b2d9e, pattern: "moons", accessory: "bow" },
+  "橙子": { body: 0xffdfae, belly: 0xfff3d9, accent: 0x7ac74f, iris: 0x8a4b12, pattern: "dots", accessory: "sprout" },
+  "青青": { body: 0xe2f2c8, belly: 0xf4fbdf, accent: 0xffd166, iris: 0x1e7a4c, pattern: "clover", accessory: "leaf" },
+  "粉粉": { body: 0xffe6ee, belly: 0xfff5f8, accent: 0xff6fa5, iris: 0xa62b5e, pattern: "hearts", accessory: "heart-bow" },
+  remote: { body: 0xffe9c4, belly: 0xfff7e3, accent: 0xffd166, iris: 0x3a2a18, pattern: "dots", accessory: "party-cap" },
+};
+
+function starGeometry(radius) {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? radius * 0.48 : radius;
+    const a = i / 10 * Math.PI * 2 - Math.PI / 2;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+  }
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape);
+}
+
+function heartGeometry(radius) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -radius * 0.85);
+  shape.bezierCurveTo(-radius * 1.25, radius * 0.05, -radius * 0.72, radius * 1.05, 0, radius * 0.42);
+  shape.bezierCurveTo(radius * 0.72, radius * 1.05, radius * 1.25, radius * 0.05, 0, -radius * 0.85);
+  return new THREE.ShapeGeometry(shape, 12);
 }
 
 function createSnailModel(descriptor) {
   const group = new THREE.Group();
   const inner = new THREE.Group();
   group.add(inner);
-  const bodyColor = descriptor.kind === "player" ? 0xf4c95d : 0xf0d49a;
-  const body = material(bodyColor, 0.58);
-  const bodyDark = material(descriptor.kind === "player" ? 0xd9a83c : 0xc9a86a, 0.66);
-  const shellMaterial = material(descriptor.color, 0.42);
-  const shellDark = material(descriptor.shell, 0.52);
+  const look = descriptor.kind === "player" ? CHARACTER_LOOKS.player
+    : CHARACTER_LOOKS[descriptor.name] || CHARACTER_LOOKS.remote;
+  // Skin: warm sheen + a whisper of emissive fakes subsurface glow.
+  const body = characterMaterial(new THREE.Color(look.body).offsetHSL(0, 0.12, -0.04), {
+    roughness: 0.46, clearcoat: 0.55, clearcoatRoughness: 0.3,
+    sheen: 0.7, emissive: new THREE.Color(look.body), emissiveIntensity: 0.06,
+  });
+  const belly = characterMaterial(look.belly, { roughness: 0.52, clearcoat: 0.4 });
+  const accent = characterMaterial(look.accent, {
+    roughness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.18,
+  });
+  const cream = characterMaterial(0xfff6e0, {
+    roughness: 0.28, clearcoat: 0.95, clearcoatRoughness: 0.15,
+  });
+  // Shell: candy clearcoat over the racer colour, darker glossy spiral.
+  const shellColor = new THREE.Color(descriptor.color).offsetHSL(0, 0.1, -0.035);
+  const shellMaterial = characterMaterial(shellColor, {
+    roughness: 0.26, clearcoat: 0.9, clearcoatRoughness: 0.14,
+    sheen: 0.25, iridescence: 0.15, iridescenceIOR: 1.3, envMapIntensity: 0.55,
+  });
+  const shellDark = characterMaterial(descriptor.shell, {
+    roughness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.2,
+  });
+  const add = (mesh, name) => { mesh.name = name; inner.add(mesh); return mesh; };
 
-  const foot = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), bodyDark);
-  foot.scale.set(2.65, 0.58, 3.75);
-  foot.position.y = 0.48;
-  inner.add(foot);
-
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(1.25, 3.4, 4, 10), body);
+  // P10 foot & torso: chubby scalloped foot skirt, round belly.
+  const foot = add(new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), body), "snail-foot");
+  foot.scale.set(2.8, 0.62, 3.95);
+  foot.position.y = 0.5;
+  for (let i = 0; i < 7; i++) {
+    const toe = add(new THREE.Mesh(new THREE.SphereGeometry(0.52, 16, 12), belly), "snail-toe");
+    const a = (i / 6 - 0.5) * 1.9;
+    toe.scale.set(1, 0.62, 1);
+    toe.position.set(Math.sin(a) * 2.45, 0.34, -Math.cos(a) * 3.55);
+  }
+  const torso = add(new THREE.Mesh(new THREE.CapsuleGeometry(1.45, 3.2, 8, 20), body), "snail-torso");
   torso.rotation.x = Math.PI / 2;
-  torso.scale.set(1.35, 1, 0.72);
-  torso.position.set(0, 1.15, -0.35);
-  inner.add(torso);
+  torso.scale.set(1.32, 1, 0.78);
+  torso.position.set(0, 1.22, -0.3);
+  const bellyPatch = add(new THREE.Mesh(new THREE.SphereGeometry(1.3, 24, 16), belly), "snail-belly");
+  bellyPatch.scale.set(1.25, 0.62, 1.9);
+  bellyPatch.position.set(0, 0.86, -0.55);
 
-  const shell = new THREE.Mesh(new THREE.SphereGeometry(2.55, 28, 22), shellMaterial);
-  shell.scale.set(1, 1, 0.72);
-  shell.position.set(0, 2.85, 1.05);
-  inner.add(shell);
-
-  // Spiral whorls on the camera-facing rear of the shell.
-  for (let i = 0; i < 4; i++) {
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(1.95 - i * 0.43, 0.13, 8, 36, Math.PI * 1.72),
-      shellDark,
-    );
-    ring.position.set(0.18 + i * 0.13, 2.9 + i * 0.1, 2.78 - i * 0.035);
-    ring.rotation.z = 0.45 + i * 0.55;
-    inner.add(ring);
+  // P11 shell: big round candy shell, cream rim, raised spiral tube
+  // and this racer's pattern sprinkled around the rear face.
+  const shellCenter = new THREE.Vector3(0, 3.05, 0.95);
+  const shell = add(new THREE.Mesh(new THREE.SphereGeometry(2.72, 44, 32), shellMaterial), "snail-shell");
+  shell.scale.set(1, 1, 0.78);
+  shell.position.copy(shellCenter);
+  const shellZ = (x, y) => shellCenter.z + 2.72 * 0.78
+    * Math.sqrt(Math.max(0.04, 1 - (x / 2.72) ** 2 - ((y - shellCenter.y) / 2.72) ** 2));
+  const rim = add(new THREE.Mesh(new THREE.TorusGeometry(2.66, 0.24, 14, 48), cream), "shell-rim");
+  rim.scale.set(1, 1, 0.78);
+  rim.position.copy(shellCenter);
+  rim.rotation.x = 0.1;
+  const spiralPoints = [];
+  for (let i = 0; i <= 90; i++) {
+    const t = i / 90;
+    const angle = 0.6 + t * Math.PI * 4.4;
+    const radius = 0.16 + t * 1.62;
+    const x = 0.3 + Math.cos(angle) * radius;
+    const y = 3.2 + Math.sin(angle) * radius;
+    spiralPoints.push(new THREE.Vector3(x, y, shellZ(x, y) + 0.04));
   }
-  const stripe = new THREE.Mesh(new THREE.TorusGeometry(2.48, 0.2, 6, 28), material(0xfff6e0, 0.5));
-  stripe.scale.set(1, 1, 0.72);
-  stripe.position.copy(shell.position);
-  stripe.rotation.x = 0.28;
-  inner.add(stripe);
+  const spiral = add(new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(spiralPoints), 110, 0.155, 10),
+    cream,
+  ), "shell-spiral");
+  const spiralCore = add(new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 14), accent), "shell-gem");
+  spiralCore.scale.set(1, 1, 0.62);
+  spiralCore.position.set(0.3, 3.2, shellZ(0.3, 3.2) + 0.16);
+  const patternSpots = [[-1.85, 4.35], [1.95, 4.15], [-2.05, 2.55], [2.1, 2.2], [-1.15, 1.15], [1.35, 1.05], [0.1, 5.25]];
+  patternSpots.forEach(([x, y], i) => {
+    let motif;
+    if (look.pattern === "stars") motif = new THREE.Mesh(starGeometry(0.34), cream);
+    else if (look.pattern === "hearts") motif = new THREE.Mesh(heartGeometry(0.34), cream);
+    else if (look.pattern === "moons") {
+      motif = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.13, 8, 20, Math.PI * 1.35), cream);
+      motif.rotation.z = 0.8 + i * 0.4;
+    } else if (look.pattern === "waves") {
+      motif = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.11, 8, 20, Math.PI), accent);
+      motif.rotation.z = i % 2 ? 0.25 : Math.PI - 0.25;
+    } else if (look.pattern === "clover") {
+      motif = new THREE.Group();
+      for (let leaf = 0; leaf < 3; leaf++) {
+        const blob = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 9), cream);
+        blob.scale.set(1, 1, 0.45);
+        blob.position.set(Math.cos(leaf * 2.1) * 0.2, Math.sin(leaf * 2.1) * 0.2, 0);
+        motif.add(blob);
+      }
+    } else {
+      motif = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), cream);
+      motif.scale.set(1, 1, 0.42);
+    }
+    motif.name = "shell-pattern";
+    motif.position.set(x, y, shellZ(x, y) + 0.07);
+    motif.rotation.z = (motif.rotation.z || 0) + (i % 3 - 1) * 0.18;
+    inner.add(motif);
+  });
 
+  for (const side of [-1, 1]) {
+    const sideMotif = new THREE.Mesh(
+      look.pattern === "stars" ? starGeometry(0.42)
+        : look.pattern === "hearts" ? heartGeometry(0.42)
+        : new THREE.SphereGeometry(0.38, 16, 12), cream);
+    if (sideMotif.geometry.type === "SphereGeometry") sideMotif.scale.set(0.42, 1, 1);
+    sideMotif.name = "shell-pattern";
+    sideMotif.position.set(side * 2.62, 3.7, 0.95);
+    sideMotif.rotation.y = side * Math.PI / 2;
+    inner.add(sideMotif);
+  }
+
+  // P12 player number badge: domed cream disc, gold rim, red ring.
   if (descriptor.kind === "player") {
-    const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(0.78, 24),
-      new THREE.MeshStandardMaterial({ map: canvasTexture(256, 256, (ctx, w, h) => { ctx.fillStyle = "#fff8ea"; ctx.fillRect(0, 0, w, h); ctx.fillStyle = "#17251c"; ctx.font = "900 150px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("7", w / 2, h / 2 + 6); }), roughness: 0.5 }),
+    const badge = new THREE.Group();
+    badge.name = "number-badge";
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.86, 24, 16), cream);
+    dome.scale.set(1, 1, 0.34);
+    const face = new THREE.Mesh(
+      new THREE.CircleGeometry(0.8, 32),
+      characterMaterial(0xffffff, {
+        roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.1,
+        map: canvasTexture(256, 256, (ctx, w, h) => {
+          ctx.fillStyle = "#fff8ea"; ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = "#e85d3f"; ctx.lineWidth = 17;
+          ctx.beginPath(); ctx.arc(w / 2, h / 2, 104, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = "#17251c";
+          ctx.font = "900 148px system-ui, sans-serif";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText("7", w / 2, h / 2 + 8);
+        }),
+      }),
     );
-    disc.position.set(-1.15, 2.05, 2.82);
-    inner.add(disc);
+    face.position.z = 0.3;
+    const badgeRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.84, 0.09, 10, 36),
+      characterMaterial(0xf2c14e, { roughness: 0.22, metalness: 0.55, clearcoat: 0.8 }),
+    );
+    badgeRim.position.z = 0.22;
+    badge.add(dome, face, badgeRim);
+    badge.position.set(-1.42, 1.9, shellZ(-1.42, 1.9) + 0.1);
+    badge.rotation.set(-0.22, 0.3, 0.08);
+    inner.add(badge);
   }
 
-  const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.72, 1.9, 6, 12), body);
-  neck.position.set(0, 2.25, -2.55);
-  neck.rotation.x = -0.55;
-  inner.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(1.05, 20, 16), body);
-  head.scale.set(1, 0.88, 1.08);
-  head.position.set(0, 3.35, -3.55);
-  inner.add(head);
+  // P13 neck & head: big round head, muzzle, smile, blush, nostrils.
+  const neck = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.86, 1.8, 8, 18), body), "snail-neck");
+  neck.position.set(0, 2.35, -2.6);
+  neck.rotation.x = -0.52;
+  const head = add(new THREE.Mesh(new THREE.SphereGeometry(1.22, 36, 26), body), "snail-head");
+  head.scale.set(1.1, 0.94, 1.04);
+  head.position.set(0, 3.5, -3.62);
+  const muzzle = add(new THREE.Mesh(new THREE.SphereGeometry(0.72, 24, 16), belly), "snail-muzzle");
+  muzzle.scale.set(1.12, 0.72, 0.8);
+  muzzle.position.set(0, 3.22, -4.55);
+  const smile = add(new THREE.Mesh(
+    new THREE.TorusGeometry(0.36, 0.06, 8, 24, Math.PI),
+    characterMaterial(0x7a3b2e, { roughness: 0.45 }),
+  ), "snail-smile");
+  smile.position.set(0, 3.34, -5.08);
+  smile.rotation.z = Math.PI;
+  const blushMaterial = characterMaterial(0xff9eb0, {
+    roughness: 0.6, transparent: true, opacity: 0.85,
+    emissive: new THREE.Color(0xff8fa5), emissiveIntensity: 0.18,
+  });
+  for (const side of [-1, 1]) {
+    const blush = add(new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), blushMaterial), "snail-blush");
+    blush.scale.set(1, 0.68, 0.4);
+    blush.position.set(side * 0.92, 3.3, -4.42);
+    blush.rotation.y = side * 0.55;
+    const nostril = add(new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8),
+      characterMaterial(0x7a3b2e, { roughness: 0.5 })), "snail-nostril");
+    nostril.position.set(side * 0.2, 3.48, -5.12);
+  }
 
+  // P14 eye stalks: thick tapered stalks, big glossy eyes with iris,
+  // pupil and twin highlights; lids blink in syncSnails (P19).
   const stalks = [];
+  const eyes = [];
+  const eyeWhite = characterMaterial(0xffffff, { roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.06 });
+  const irisMaterial = characterMaterial(look.iris, { roughness: 0.16, clearcoat: 1 });
+  const pupilMaterial = characterMaterial(0x171310, { roughness: 0.14, clearcoat: 1 });
+  const sparkle = new THREE.MeshBasicMaterial({ color: 0xffffff });
   for (const side of [-1, 1]) {
     const stalkGroup = new THREE.Group();
-    stalkGroup.position.set(side * 0.42, 4.05, -3.65);
-    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 1.65, 8), body);
+    stalkGroup.name = "eye-stalk";
+    stalkGroup.position.set(side * 0.46, 4.28, -3.72);
+    const stalk = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 1.35, 6, 14), body);
+    stalk.name = "stalk";
     stalk.position.y = 0.78;
-    stalk.rotation.z = -side * 0.22;
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), material(0xffffff, 0.32));
-    eye.position.set(side * 0.34, 1.62, -0.08);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), material(0x17251c, 0.25));
-    pupil.position.set(side * 0.34, 1.64, -0.43);
-    stalkGroup.add(stalk, eye, pupil);
+    stalk.rotation.z = -side * 0.2;
+    const eyeGroup = new THREE.Group();
+    eyeGroup.name = "snail-eye";
+    eyeGroup.position.set(side * 0.38, 1.72, -0.1);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.54, 28, 20), eyeWhite);
+    eye.name = "eye";
+    eye.scale.set(0.94, 1.08, 0.94);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 14), irisMaterial);
+    iris.name = "iris";
+    iris.scale.set(1, 1.12, 0.55);
+    iris.position.z = -0.38;
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 12), pupilMaterial);
+    pupil.name = "pupil";
+    pupil.scale.set(1, 1.15, 0.55);
+    pupil.position.z = -0.52;
+    const highlight = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), sparkle);
+    highlight.name = "eye-highlight";
+    highlight.position.set(-0.13, 0.2, -0.6);
+    const highlight2 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), sparkle);
+    highlight2.name = "eye-highlight";
+    highlight2.position.set(0.14, -0.14, -0.62);
+    const lid = new THREE.Mesh(
+      new THREE.SphereGeometry(0.57, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), body);
+    lid.name = "eyelid";
+    lid.scale.set(0.98, 1.05, 0.98);
+    lid.rotation.x = -0.5;
+    eyeGroup.add(eye, iris, pupil, highlight, highlight2, lid);
+    eyes.push(eyeGroup);
+    stalkGroup.add(stalk, eyeGroup);
     stalks.push(stalkGroup);
     inner.add(stalkGroup);
   }
 
-  const goggleMaterial = material(0x274b63, 0.28);
+  // P15 goggles: accent frames, real tinted lenses, bridge, strap
+  // with cream stripes so the back view still pops.
+  const lensMaterial = characterMaterial(0xbfe8ff, {
+    roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.38,
+    metalness: 0.1, envMapIntensity: 1.4,
+  });
   for (const side of [-1, 1]) {
-    const lens = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.11, 8, 20), goggleMaterial);
-    lens.position.set(side * 0.48, 3.82, -4.38);
-    inner.add(lens);
+    const frame = add(new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.14, 12, 28), accent), "goggle-frame");
+    frame.position.set(side * 0.52, 4.02, -4.62);
+    frame.rotation.x = -0.18;
+    const lens = add(new THREE.Mesh(new THREE.CircleGeometry(0.44, 28), lensMaterial), "goggle-lens");
+    lens.position.set(side * 0.52, 4.02, -4.66);
+    lens.rotation.x = -0.18;
+    lens.rotation.y = Math.PI;
   }
-  const strap = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.1, 8, 24), material(0x374151, 0.55));
-  strap.scale.set(1, 0.82, 1);
-  strap.position.set(0, 3.55, -3.58);
-  strap.rotation.x = 0.2;
-  inner.add(strap);
+  const bridge = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.34, 4, 10), accent), "goggle-bridge");
+  bridge.rotation.z = Math.PI / 2;
+  bridge.position.set(0, 4.08, -4.66);
+  const strap = add(new THREE.Mesh(new THREE.TorusGeometry(1.28, 0.17, 12, 36), accent), "goggle-strap");
+  strap.scale.set(1.02, 0.9, 1);
+  strap.position.set(0, 3.78, -3.62);
+  strap.rotation.x = 0.32;
+  for (let i = 0; i < 5; i++) {
+    const stripeBand = add(new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.185, 8, 6, 0.16), cream), "strap-stripe");
+    stripeBand.scale.copy(strap.scale);
+    stripeBand.position.copy(strap.position);
+    stripeBand.rotation.set(strap.rotation.x, 0, 2.35 + i * 0.42);
+  }
 
+  // Head accessory per racer (P02-P07 silhouette), bounces in P19.
+  const accessory = new THREE.Group();
+  accessory.name = "head-accessory";
+  accessory.position.set(0.72, 4.62, -3.55);
+  accessory.rotation.z = -0.18;
+  if (look.accessory === "droplet") {
+    const drop = new THREE.Mesh(new THREE.SphereGeometry(0.42, 22, 16), accent);
+    drop.scale.set(0.9, 1.15, 0.9);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.62, 18), accent);
+    tip.position.y = 0.62;
+    const shine = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), sparkle);
+    shine.position.set(-0.16, 0.18, -0.34);
+    accessory.add(drop, tip, shine);
+  } else if (look.accessory === "bow" || look.accessory === "heart-bow") {
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.SphereGeometry(0.44, 20, 14), accent);
+      wing.scale.set(1.25, 0.72, 0.5);
+      wing.position.x = side * 0.46;
+      wing.rotation.z = side * 0.35;
+      accessory.add(wing);
+    }
+    const knot = new THREE.Mesh(
+      look.accessory === "heart-bow" ? heartGeometry(0.34) : new THREE.SphereGeometry(0.24, 16, 12),
+      cream);
+    knot.position.z = -0.16;
+    accessory.add(knot);
+  } else if (look.accessory === "sprout" || look.accessory === "leaf") {
+    const stem = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.5, 4, 8),
+      characterMaterial(0x3f8f4f, { roughness: 0.5 }));
+    stem.position.y = 0.28;
+    accessory.add(stem);
+    const leafMaterial = characterMaterial(0x55b84f, {
+      roughness: 0.38, clearcoat: 0.7, sheen: 0.5,
+    });
+    const leaves = look.accessory === "leaf" ? 3 : 2;
+    for (let i = 0; i < leaves; i++) {
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 12), leafMaterial);
+      leaf.scale.set(1.25, 0.42, 0.72);
+      const a = i / leaves * Math.PI * 2;
+      leaf.position.set(Math.cos(a) * 0.34, 0.66 + (i === 0 ? 0.14 : 0), Math.sin(a) * 0.3);
+      leaf.rotation.set(Math.sin(a) * 0.5, -a, Math.cos(a) * 0.45);
+      accessory.add(leaf);
+    }
+  } else if (look.accessory === "party-cap") {
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.05, 24),
+      characterMaterial(descriptor.color, { roughness: 0.32, clearcoat: 0.8 }));
+    cap.position.y = 0.42;
+    const pompom = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12), cream);
+    pompom.position.y = 1.02;
+    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.1, 10, 28), cream);
+    brim.rotation.x = Math.PI / 2;
+    brim.position.y = -0.08;
+    accessory.add(cap, pompom, brim);
+    accessory.position.set(0, 4.78, -3.6);
+    accessory.rotation.z = 0.14;
+  }
+  inner.add(accessory);
+
+  // P16 player scarf: striped wrap, knot and a flowing striped tail
+  // beside the shell; syncSnails stretches/waves the tail with speed.
   let scarf = null;
   if (descriptor.kind === "player") {
-    scarf = new THREE.Mesh(new THREE.ConeGeometry(0.62, 3.6, 10), material(0x1f7fc4, 0.62));
-    scarf.scale.set(1.25, 1, 0.28);
-    scarf.position.set(0, 3.15, -1.35);
-    scarf.rotation.x = Math.PI / 2.25;
+    const scarfMaterial = characterMaterial(0x1473b8, {
+      roughness: 0.58, sheen: 0.45, sheenRoughness: 0.45, clearcoat: 0.15,
+    });
+    const wrap = add(new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.34, 14, 32), scarfMaterial), "scarf-wrap");
+    wrap.position.set(0, 2.82, -2.95);
+    wrap.rotation.x = 1.12;
+    wrap.scale.set(1, 1, 0.9);
+    const knot = add(new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 14), scarfMaterial), "scarf-knot");
+    knot.scale.set(1.15, 0.85, 0.9);
+    knot.position.set(1.02, 3.2, -2.35);
+    scarf = new THREE.Mesh(new THREE.ConeGeometry(0.58, 3.7, 18), scarfMaterial);
+    scarf.name = "scarf";
+    scarf.scale.set(1.3, 1, 0.34);
+    scarf.position.set(2.2, 5.2, -0.25);
+    scarf.rotation.x = Math.PI / 2.12;
+    scarf.rotation.z = -0.22;
+    for (let i = 0; i < 3; i++) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.5 - i * 0.11, 0.09, 8, 20), cream);
+      band.name = "scarf-stripe";
+      band.rotation.x = Math.PI / 2;
+      band.position.y = -0.9 + i * 0.85;
+      band.scale.set(1, 0.36, 1);
+      scarf.add(band);
+    }
     inner.add(scarf);
   }
 
+  // P17 ground shadow: soft radial-gradient blob, warm-tinted.
+  const shadowTexture = canvasTexture(256, 256, (ctx, w, h) => {
+    const grad = ctx.createRadialGradient(w / 2, h / 2, 8, w / 2, h / 2, w / 2);
+    grad.addColorStop(0, "rgba(16,32,22,.5)");
+    grad.addColorStop(0.62, "rgba(16,32,22,.3)");
+    grad.addColorStop(1, "rgba(16,32,22,0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  });
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(3.15, 24),
-    new THREE.MeshBasicMaterial({ color: 0x10251a, transparent: true, opacity: 0.28, depthWrite: false }),
+    new THREE.PlaneGeometry(7.6, 10.2),
+    new THREE.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false }),
   );
+  shadow.name = "snail-shadow";
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.035;
-  shadow.scale.set(1, 1.35, 1);
+  shadow.position.y = 0.04;
+  shadow.renderOrder = 1;
   group.add(shadow);
 
   inner.traverse((object) => {
@@ -1081,15 +1470,18 @@ function createSnailModel(descriptor) {
     }
     if (!text) return;
     label = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: labelTexture(text), transparent: true, depthTest: false,
+      map: labelTexture(text, descriptor.color), transparent: true, depthTest: false,
     }));
-    label.scale.set(8.6, 2.15, 1);
-    label.position.y = 7.4;
+    label.name = "name-label";
+    label.scale.set(8.8, 2.4, 1);
+    label.position.y = 8.1;
     label.renderOrder = 10;
     group.add(label);
   }
 
-  return { group, inner, stalks, scarf, setLabel };
+  const blinkPhase = [...String(descriptor.key || descriptor.name || "")]
+    .reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 17 / 17;
+  return { group, inner, stalks, eyes, accessory, scarf, setLabel, blinkPhase };
 }
 
 export function createRenderer({
@@ -1114,6 +1506,33 @@ export function createRenderer({
 
   const hemisphere = new THREE.HemisphereLight(0xd9f2ff, 0x4d7a45, 1.5);
   scene.add(hemisphere);
+  // #43: tiny procedural environment (blue sky, warm sun blob, green
+  // ground) so character clearcoat/sheen has something to reflect.
+  // Applied to character materials only via characterEnvTexture.
+  if (!characterEnvTexture) {
+    const envScene = new THREE.Scene();
+    const skyBall = new THREE.Mesh(
+      new THREE.SphereGeometry(50, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0x9fd4f2, side: THREE.BackSide }),
+    );
+    const sunBall = new THREE.Mesh(
+      new THREE.SphereGeometry(9, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfff3cf }),
+    );
+    sunBall.position.set(24, 30, 14);
+    const groundBall = new THREE.Mesh(
+      new THREE.SphereGeometry(46, 16, 8, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45),
+      new THREE.MeshBasicMaterial({ color: 0x6fae52, side: THREE.BackSide }),
+    );
+    envScene.add(skyBall, sunBall, groundBall);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    characterEnvTexture = pmrem.fromScene(envScene, 0.04).texture;
+    pmrem.dispose();
+  }
+  // Cool rim light from behind-left: separates characters from the
+  // track (warm key sun + cool rim, #41 direction).  No shadows.
+  const rimLight = new THREE.DirectionalLight(0xbfe3ff, 0.85);
+  scene.add(rimLight, rimLight.target);
   const sun = new THREE.DirectionalLight(0xfff2cf, 2.5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -1244,9 +1663,24 @@ export function createRenderer({
       model.inner.rotation.x = gradePitch * 0.85
         + (descriptor.boostSeconds > 0 ? -0.045 : 0);
       model.group.visible = descriptor.connected || descriptor.kind !== "remote";
+      // P19 (#43): squash & stretch with the bob, blinking lids,
+      // accessory bounce and springier eye-stalk lag.
+      const squash = state.phase === "running"
+        ? Math.sin(clock * (7 + speedPct * 7) + descriptor.position * 0.001)
+        : Math.sin(clock * 2.2) * 0.5;
+      model.inner.scale.set(1 + squash * 0.028, 1 - squash * 0.04, 1 + squash * 0.02);
+      const blinkCycle = (clock * 0.32 + model.blinkPhase) % 1;
+      const lidScale = blinkCycle < 0.035
+        ? Math.max(0.1, Math.abs(blinkCycle / 0.035 - 0.5) * 2) : 1;
+      model.eyes.forEach((eye) => { eye.scale.y = lidScale; });
+      if (model.accessory) {
+        model.accessory.rotation.x = Math.sin(clock * (6 + speedPct * 6) + model.blinkPhase * 9) * 0.12;
+      }
       model.stalks.forEach((stalk, i) => {
-        stalk.rotation.z = Math.sin(clock * 5 + i * 1.7 + descriptor.position * 0.002) * 0.08
-          - descriptor.steer * 0.16;
+        stalk.rotation.z = Math.sin(clock * 5.5 + i * 1.7 + descriptor.position * 0.002) * 0.1
+          - descriptor.steer * 0.2;
+        stalk.rotation.x = Math.sin(clock * (6 + speedPct * 5) + i * 0.9) * 0.06
+          + speedPct * 0.08;
       });
       if (model.scarf) {
         model.scarf.rotation.z = Math.sin(clock * 13) * 0.16;
@@ -1307,6 +1741,8 @@ export function createRenderer({
     }
     sun.position.set(cameraPosition.x + 55, cameraPosition.y + 85, cameraPosition.z + 35);
     sun.target.position.copy(cameraTarget);
+    rimLight.position.set(cameraPosition.x - 60, cameraPosition.y + 42, cameraPosition.z - 55);
+    rimLight.target.position.copy(cameraTarget);
   }
 
   function adaptQuality() {
