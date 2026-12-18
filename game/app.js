@@ -60,8 +60,17 @@
   const Level3 = window.TurboLevel3;
   const level3Enabled = Boolean(Level3)
     && (params.get("level") === "3" || params.has("level3"));
-  const createInitialState = () => (level3Enabled
-    ? Level3.createLevel3Race(R) : R.createRace(raceOptions()));
+  // Level 4 periodic-change level (#56): independent entry
+  // ?level=4, a self-contained module (game/level4.js) on the
+  // desert section.  Same minimal registration as level 3;
+  // serialising the five levels is #58.
+  const Level4 = window.TurboLevel4;
+  const level4Enabled = Boolean(Level4)
+    && (params.get("level") === "4" || params.has("level4"));
+  const createInitialState = () => (level4Enabled
+    ? Level4.createLevel4Race(R)
+    : level3Enabled ? Level3.createLevel3Race(R)
+    : R.createRace(raceOptions()));
   let state = createInitialState();
   let clock = 0;
   let renderer3d = null;
@@ -128,7 +137,9 @@
         race: R,
         track3d: window.TurboTrack3D,
         qualityMode,
-        gateConfigs: level3Enabled ? Level3.GATES : [],
+        gateConfigs: level4Enabled ? Level4.GATES
+          : level3Enabled ? Level3.GATES : [],
+        bridgeConfigs: level4Enabled ? Level4.BRIDGES : [],
         onContextLost: showWebglFallback,
         onContextRestored: () => {
           rendererFailed = false;
@@ -244,8 +255,9 @@
     drawDanger();
 
     const pad = clamp(W * 0.025, 12, 30);
-    const progressStart = state.level3 ? state.level3.startZ : 1600;
-    const progressFinish = state.level3 ? state.level3.finishZ : R.FINISH_Z;
+    const levelState = state.level4 || state.level3;
+    const progressStart = levelState ? levelState.startZ : 1600;
+    const progressFinish = levelState ? levelState.finishZ : R.FINISH_Z;
     const progress = clamp(
       (state.position - progressStart) / (progressFinish - progressStart), 0, 1);
     const railW = Math.min(W * 0.52, 560);
@@ -314,7 +326,10 @@
     const bridgeNotice = state.periodicBridges
       && state.periodicBridges.noticeSeconds > 0
       ? state.periodicBridges.notice : "";
+    const level4Notice = state.level4 && state.level4.noticeSeconds > 0
+      ? state.level4.notice : "";
     const note = state.phase !== "running" ? ""
+      : level4Notice ? level4Notice
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
       : bridgeNotice ? bridgeNotice
       : gateNotice ? gateNotice
@@ -350,6 +365,20 @@
         clamp(Math.min(W, H) * 0.055, 22, 44),
         gained ? "#3dff9a" : "#ffd166", "center", 900);
       ctx.restore();
+    }
+
+    // Level-4 objective pill (#56): teaching first, then the two
+    // formal stages in order, so the goal is always readable.
+    if (state.level4 && state.phase === "running") {
+      const label = Level4.objectiveLabel(state);
+      const size = Math.min(clamp(big * 0.34, 13, 19),
+        (W - 60) / Math.max(1, label.length));
+      ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const w = Math.min(W - 24, ctx.measureText(label).width + 36);
+      const y = Math.max(pad + big * 1.42 + 58, H * 0.17 + 42);
+      roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
+        "rgba(8,30,20,.55)");
+      text(label, W / 2, y, size, "#ffffff", "center", 800);
     }
 
     // Linked-gate state pill (#52 validation): both groups' open
@@ -454,17 +483,35 @@
     // Level 3 is single-player: the room panel would only cover
     // the level card, so hide it while a level state is shown.
     const roomPanel = document.getElementById("multiplayer-panel");
-    if (roomPanel) roomPanel.style.display = state.level3 ? "none" : "";
+    if (roomPanel) roomPanel.style.display = (state.level3 || state.level4) ? "none" : "";
     const hint = document.getElementById("hint");
     hint.style.display = state.phase === "running" ? "" : "none";
     hint.textContent = state.multiplayer
       ? "← / → 或 A / D 转向 · 空格漂移/刹车"
-      : state.level3
+      : state.level4
+        ? "第4关：看信号灯节奏过升降桥，中段存档补给 · R 重开本关"
+        : state.level3
         ? "第3关：连压两块触发板保持快线，绕开一块换安全路线 · R 重开本关"
         : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
     if (state.phase === "ready" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "在房间大厅等待开始";
+    } else if (state.phase === "ready" && state.level4) {
+      overlay.hidden = false;
+      overlayCard.innerHTML = `
+        <p class="kicker">沙漠坡地 · 多层坡地 · 压力 4/5</p>
+        <h1>第4关 · 周期变化</h1>
+        <p class="lead">新规则只有周期升降桥：桥面按固定周期升起、降下。先在前段低压教学桥看懂节奏——绿灯高位可通行、黄灯闪烁预警即将降下、红灯低位只剩桥下慢速带——再完成两段式正式目标。</p>
+        <div class="keys">
+          <span><b>前段教学</b> 看桥头信号灯和 HUD 倒计时过教学升降桥</span>
+          <span><b>中段存档补给</b> 过存档点得加速补给，失败从中段继续</span>
+          <span><b>正式目标 1/2</b> 正式升降桥：抢高位、桥头刹车等桥升起，或慢速带通过</span>
+          <span><b>正式目标 2/2</b> 沙岔门：连压两板走内侧快线，绕开一块开外侧安全线</span>
+        </div>
+        <p class="tip">桥低位时直冲会落到桥下慢速带，不会掉落；冲出沙坡边缘会回到最近的存档点继续。五只对手强速紧追。</p>`;
+      startButton.hidden = false;
+      restartButton.hidden = true;
+      statusEl.textContent = "第4关准备好后开始";
     } else if (state.phase === "ready" && state.level3) {
       overlay.hidden = false;
       overlayCard.innerHTML = `
@@ -492,13 +539,32 @@
           <span>手机按屏幕左/右，另有漂移按钮</span>
         </div>
         <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>
-        <p class="tip"><a href="?level=3">独立进入第3关 · 岔路选择（联动分流门）</a></p>`;
+        <p class="tip"><a href="?level=3">独立进入第3关 · 岔路选择（联动分流门）</a> · <a href="?level=4">独立进入第4关 · 周期变化（周期升降桥）</a></p>`;
       startButton.hidden = false;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
     } else if (state.phase === "finished" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "正式名次以服务器结算为准";
+    } else if (state.phase === "finished" && state.level4) {
+      overlay.hidden = false;
+      const summary = Level4.level4Summary(state);
+      const place = summary.place || R.racePosition(state);
+      overlayCard.innerHTML = `
+        <p class="kicker">第4关 · 周期变化 · 通关</p>
+        <h1 class="result">第 ${place} 名完赛</h1>
+        <p class="big-time">${fmt(summary.timeMs)} 秒</p>
+        <div class="keys">
+          <span>教学升降桥进桥 <b>${summary.teachEntry}</b></span>
+          <span>正式升降桥进桥 <b>${summary.formalEntry}</b></span>
+          <span>中段存档补给 <b>${summary.checkpointReached ? "已存档" : "未到"}</b></span>
+          <span>沙岔门 <b>${summary.gateRoute}</b>（${summary.gateChoice}）</span>
+          <span>冲出沙坡 <b>${summary.falls} 次</b></span>
+        </div>
+        <p class="tip"><a href="?level=4">再跑一次第4关，换个过桥时机</a> · <a href="?">回正式赛道</a></p>`;
+      startButton.hidden = true;
+      restartButton.hidden = false;
+      statusEl.textContent = `第4关通关，第 ${place} 名，用时 ${fmt(summary.timeMs)} 秒`;
     } else if (state.phase === "finished" && state.level3) {
       overlay.hidden = false;
       const summary = Level3.level3Summary(state);
@@ -596,7 +662,9 @@
     accumulator += dt;
     const step = 1 / 120;
     while (accumulator >= step) {
-      state = state.level3 && !state.multiplayer
+      state = state.level4 && !state.multiplayer
+        ? Level4.stepLevel4Race(R, state, input(), step)
+        : state.level3 && !state.multiplayer
         ? Level3.stepLevel3Race(R, state, input(), step)
         : R.stepRace(state, input(), step);
       accumulator -= step;
@@ -812,6 +880,7 @@
     danger: () => dangerVisual,
     bridgeBeeps: () => bridgeBeeps,
     level3Summary: () => (state.level3 ? Level3.level3Summary(state) : null),
+    level4Summary: () => (state.level4 ? Level4.level4Summary(state) : null),
     setDangerTuning: (next) => dangerTracker.setTuning(next),
     thrillSettings: () => ({ ...thrill }),
     setThrillSettings: (next) => applyThrill(next),

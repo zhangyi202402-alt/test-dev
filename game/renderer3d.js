@@ -1140,22 +1140,31 @@ function buildLinkedGates(world, race, extraConfigs = []) {
 }
 
 /* Periodic lifting bridges (#53): deck + slow sand strip + signal.
- * Built from the validation config but only shown while the race
- * state actually carries periodic bridges, so the formal track and
+ * Built from the validation config plus any level bridges the page
+ * passes in (#56 level 4), but only shown while the race state
+ * actually carries periodic bridges, so the formal track and
  * multiplayer rooms look exactly as before.  Flush deck (high /
  * warning) is the fast line; dropped deck (low) reveals the sand
  * strip under it; rising deck climbs back through the strip.  The
  * bridge-head signal matches the phase: green passable, yellow
  * flashing warning, red low, yellow rising.  Snails on the deck
  * ride it (see syncSnails lift). */
-function buildPeriodicBridges(world, race) {
+function buildPeriodicBridges(world, race, extraConfigs = []) {
   const group = new THREE.Group();
   group.name = "periodic-bridges";
   group.visible = false;
   const items = [];
-  const configs = race.PeriodicBridge
-    ? race.PeriodicBridge.VALIDATION_BRIDGES : [];
+  const seen = new Set();
+  const configs = [
+    ...(race.PeriodicBridge ? race.PeriodicBridge.VALIDATION_BRIDGES : []),
+    ...extraConfigs,
+  ].filter((config) => !seen.has(config.id) && seen.add(config.id));
   for (const config of configs) {
+    // Each bridge gets its own sub-group so sync can show only the
+    // bridges the current race actually carries.
+    const configGroup = new THREE.Group();
+    configGroup.name = `periodic-bridges-${config.id}`;
+    group.add(configGroup);
     const color = new THREE.Color(config.color);
     const deck = new THREE.Group();
     deck.name = "periodic-bridge-deck";
@@ -1224,9 +1233,9 @@ function buildPeriodicBridges(world, race) {
       sand.material = sandMaterial;
       sand.renderOrder = 1;
       sand.name = "periodic-bridge-sand";
-      group.add(sand);
+      configGroup.add(sand);
     }
-    group.add(deck);
+    configGroup.add(deck);
     // Static supports + head gantry with the bridge name, so the
     // structure reads even while the deck is dropped out of sight.
     const headPoint = world.pointAt(
@@ -1255,7 +1264,7 @@ function buildPeriodicBridges(world, race) {
     banner.position.y = 10.6;
     banner.name = "periodic-bridge-banner";
     gantry.add(banner);
-    group.add(gantry);
+    configGroup.add(gantry);
     // Advance road sign, before the head, like the danger signs.
     const signPoint = world.pointAt(
       (config.bridgeSegment - 10) * race.SEGMENT_LENGTH, -1.45);
@@ -1273,7 +1282,7 @@ function buildPeriodicBridges(world, race) {
     board.position.y = 4.6;
     board.name = "periodic-bridge-sign";
     sign.add(signPost, board);
-    group.add(sign);
+    configGroup.add(sign);
     // Signal lights on both sides of the bridge head: red / yellow /
     // green stacked, lit to match the phase (yellow flashes in the
     // warning phase).  Readable from the approach, before braking
@@ -1309,9 +1318,9 @@ function buildPeriodicBridges(world, race) {
         signalGroup.add(lamp);
         lamps.push({ name, lamp, baseColor: new THREE.Color(lampColor) });
       }
-      group.add(signalGroup);
+      configGroup.add(signalGroup);
     }
-    items.push({ bridgeId: config.id, deck, sandMaterial, lamps });
+    items.push({ bridgeId: config.id, configGroup, deck, sandMaterial, lamps });
   }
   function sync(state, clock) {
     const bridges = state && state.periodicBridges;
@@ -1319,6 +1328,7 @@ function buildPeriodicBridges(world, race) {
     if (!bridges) return;
     for (const item of items) {
       const bridge = bridges.bridges.find((b) => b.id === item.bridgeId);
+      item.configGroup.visible = Boolean(bridge);
       if (!bridge) continue;
       // Warning tremble: the deck visibly shudders before it drops,
       // on top of the flashing yellow signal and the HUD notice.
@@ -1484,7 +1494,7 @@ function createSnailModel(descriptor) {
 
 export function createRenderer({
   canvas, race, track3d, onContextLost, onContextRestored, qualityMode = "auto",
-  gateConfigs = [],
+  gateConfigs = [], bridgeConfigs = [],
 }) {
   const world = track3d.createWorld(race);
   const renderer = new THREE.WebGLRenderer({
@@ -1520,7 +1530,7 @@ export function createRenderer({
   scene.add(track.group);
   const linkedGates = buildLinkedGates(world, race, gateConfigs);
   scene.add(linkedGates.group);
-  const periodicBridges = buildPeriodicBridges(world, race);
+  const periodicBridges = buildPeriodicBridges(world, race, bridgeConfigs);
   scene.add(periodicBridges.group);
   const effects = createEffects(THREE, scene);
   const quality = createQualityController({
