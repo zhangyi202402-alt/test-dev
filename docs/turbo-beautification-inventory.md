@@ -100,62 +100,62 @@
 
 | 编号 | 名称 | 类别 | 所在文件/函数 | 当前样子简述 | 换完 |
 | --- | --- | --- | --- | --- | --- |
-| M01 | 开始页说明卡 | 菜单 | `#overlay`、`#overlay-card`、`syncOverlay`（ready 态） | 渐变金色大标题「极速蜗牛」、副标题、玩法说明、按键胶囊、长提示和底部小字（`.credit`），压在 3D 场景上 | - [ ] |
-| M02 | 单机完赛结算卡 | 菜单 | `#overlay`、`#overlay-card`、`syncOverlay`（finished 态） | 名次大标题、用时大字、加速带与近道统计胶囊 | - [ ] |
-| M03 | 联机入口面板 | 菜单 | `#multiplayer-panel`、`#room-entry`、`#nickname`、`#room-code`、`#room-message` | 深绿半透明圆角面板：「和朋友同局」标题、说明、昵称与房间码两个白色输入框、状态消息行；被邀请时面板带 `invited` 样式 | - [ ] |
-| M04 | 房间大厅面板 | 菜单 | `#room-lobby`、`#lobby-code`、`#share-link`、`#player-list`、`#lobby-status`、`renderRoom` | 同上深绿面板：房间码金字、分享链接输入框、动态生成的玩家胶囊列表（彩色圆点加昵称，离线变淡）、状态行 | - [ ] |
-| M05 | 比赛中的房间条 | 菜单 | `#room-bar`、`#room-bar-text` | 顶部居中深色胶囊条，显示房间码/局数/人数 | - [ ] |
-| M06 | 本局名次面板 | 菜单 | `#race-results`、`#results-title`、`#results-meta`、`#results-summary`、`#results-list`、`#score-save-status`、`#results-status`、`renderResults` | 深绿居中面板：动态名次行（名次金字、彩色圆点、昵称、用时），自己一行高亮，含保存成绩状态行 | - [ ] |
-| M07 | 共同排行榜面板 | 菜单 | `#leaderboard-panel`、`#leaderboard-title`、`#leaderboard-status`、`#leaderboard-list`、`openLeaderboard` | 深绿居中面板：动态成绩行（第几条、昵称、本局名次与日期、用时），最快 20 条 | - [ ] |
-| M08 | 刺激设置面板 | 菜单 | `#thrill-panel`、`#thrill-title`、`#thrill-summary`、`syncThrillUi` | 深绿居中面板：画面/声音两行三档选择（按钮见 U05–U10）、当前选择说明行 | - [ ] |
-| M09 | WebGL 失败提示面板 | 菜单 | `#webgl-fallback`、`showWebglFallback` | 深绿居中面板加黄边框，标题加说明；背景退化为蓝绿渐变 | - [ ] |
-| M10 | HUD 进度条 | 菜单 | `game/app.js` `drawHud` | 顶部居中深色胶囊轨道，绿色进度填充，玩家红点与对手彩点标位置 | - [ ] |
-| M11 | HUD 名次框与最近对手提示 | 菜单 | `drawHud` | 左上深色圆角框大字名次（单机「/ 6」，联机显示人数），下方胶囊报最近对手名字与距离 | - [ ] |
-| M12 | HUD 计时框 | 菜单 | `drawHud` | 顶部居中深色圆角框白色大字用时 | - [ ] |
-| M13 | HUD 速度框 | 菜单 | `drawHud` | 右上深色圆角框大字时速，加速时变绿 | - [ ] |
-| M14 | HUD 中央提示字 | 菜单 | `drawHud` | 画面上方大字提示：加速/草地/近道/掉落/危险边缘，以及超越与被超越通知 | - [ ] |
-| M15 | HUD 漂移蓄力条 | 菜单 | `drawHud` | 底部居中细条，黄转绿表示蓄满可冲刺 | - [ ] |
-| M16 | HUD 紧张音效指示 | 菜单 | `drawHud` | 底部居中深色圆角框，文字加彩色强度条（绿/黄/红） | - [ ] |
-| M17 | 倒计时灯与数字 | 菜单 | `drawHud`（countdown 态） | 三个圆灯依次变红，中央大字 3/2/1/GO! 带缩放 | - [ ] |
-| M18 | 危险警告叠加层 | 菜单 | `drawDanger` | 屏幕边缘红色暗角加侧边辉光和三角感叹号标记（身后追赶时为底部三三角） | - [ ] |
-| M19 | 底部操作提示条 | 菜单 | `#hint`、`syncOverlay` | 底部居中深色胶囊小字，写转向/漂移/重开/画质按键 | - [ ] |
-| M20 | 比赛通知条 | 菜单 | `#race-notice`、`updateNotice` | 顶部居中深绿胶囊，如等待结算类通知 | - [ ] |
-| M21 | 连接状态横幅 | 菜单 | `#connection-banner`、`showBanner` | 顶部居中奶黄底棕字横幅，断线/重连时出现 | - [ ] |
-| M22 | 屏幕阅读器状态文本 | 菜单 | `#race-status`（`.sr-only`） | 视觉不可见的实时状态文本，美化时无外观可换，但文案与可见状态要保持一致，列此防漏 | - [ ] |
+| M01 | 开始页说明卡 | 菜单 | `#overlay`、`#overlay-card`、`syncOverlay`（ready 态） | 奶油纸面大圆角卡+顶部糖果条纹+可可描边，珊瑚渐变大标题、绿色胶囊小标题、白纸按键胶囊（#45 已换） | - [x] |
+| M02 | 单机完赛结算卡 | 菜单 | `#overlay`、`#overlay-card`、`syncOverlay`（finished 态） | 同款奶油结算卡，名次大标题+黄色胶囊用时牌+统计胶囊（#45 已换） | - [x] |
+| M03 | 联机入口面板 | 菜单 | `#multiplayer-panel`、`#room-entry`、`#nickname`、`#room-code`、`#room-message` | 奶油面板+波浪下划线标题，凹陷白纸输入框（52px 高）、绿色立体创建/加入钮、黄色排行榜钮（#45 已换） | - [x] |
+| M04 | 房间大厅面板 | 菜单 | `#room-lobby`、`#lobby-code`、`#share-link`、`#player-list`、`#lobby-status`、`renderRoom` | 奶油大厅面板，黄色房间码牌、白纸玩家胶囊（离线虚线变淡）、绿色房主开始钮+粉色离开钮（#45 已换） | - [x] |
+| M05 | 比赛中的房间条 | 菜单 | `#room-bar`、`#room-bar-text` | 奶油胶囊房间条+可可描边，条内按钮 ≥44px 立体小胶囊（#45 已换） | - [x] |
+| M06 | 本局名次面板 | 菜单 | `#race-results`、`#results-title`、`#results-meta`、`#results-summary`、`#results-list`、`#score-save-status`、`#results-status`、`renderResults` | 奶油名次面板，白纸名次行+黄色名次牌，自己一行绿底粗边高亮（#45 已换） | - [x] |
+| M07 | 共同排行榜面板 | 菜单 | `#leaderboard-panel`、`#leaderboard-title`、`#leaderboard-status`、`#leaderboard-list`、`openLeaderboard` | 奶油排行榜面板，白纸成绩行+黄色条次牌（#45 已换） | - [x] |
+| M08 | 刺激设置面板 | 菜单 | `#thrill-panel`、`#thrill-title`、`#thrill-summary`、`syncThrillUi` | 奶油刺激设置面板，三档白纸钮、选中绿填+✓+粗边，绿色虚线说明框（#45 已换） | - [x] |
+| M09 | WebGL 失败提示面板 | 菜单 | `#webgl-fallback`、`showWebglFallback` | 奶油警告面板+糖果条纹+⚠ 标题（#45 已换） | - [x] |
+| M10 | HUD 进度条 | 菜单 | `game/app.js` `drawHud` | 深绿奶油边胶囊轨道，绿渐变进度、棋盘格终点旗+「终点」、红「你」圆点、对手彩点白边（#45 已换） | - [x] |
+| M11 | HUD 名次框与最近对手提示 | 菜单 | `drawHud` | 深绿奶油边圆角名次框「🏁 名次」，下方同款最近对手胶囊（#45 已换） | - [x] |
+| M12 | HUD 计时框 | 菜单 | `drawHud` | 深绿奶油边计时框，白字大用时（#45 已换） | - [x] |
+| M13 | HUD 速度框 | 菜单 | `drawHud` | 深绿奶油边速度框「速度 km/h」，加速变绿（#45 已换） | - [x] |
+| M14 | HUD 中央提示字 | 菜单 | `drawHud` | 奶油胶囊提示牌，语义色描边+深色字（危险红/草地棕/加速绿），不只靠颜色（#45 已换） | - [x] |
+| M15 | HUD 漂移蓄力条 | 菜单 | `drawHud` | 深绿面板内「漂移蓄力」标签+刻度蓄力条，蓄满变绿并写「满了，松开冲刺！」（#45 已换） | - [x] |
+| M16 | HUD 紧张音效指示 | 菜单 | `drawHud` | 深绿奶油边面板，文字+绿/黄/红强度条（#45 已换） | - [x] |
+| M17 | 倒计时灯与数字 | 菜单 | `drawHud`（countdown 态） | 深绿胶囊灯座三圆灯（奶油圈+高光），中央奶油圆牌数字/绿色 GO! 圆牌（#45 已换） | - [x] |
+| M18 | 危险警告叠加层 | 菜单 | `drawDanger` | 红色暗角+侧边辉光，三角感叹号双描边（奶油外圈+深红内圈）（#45 已换） | - [x] |
+| M19 | 底部操作提示条 | 菜单 | `#hint`、`syncOverlay` | 奶油胶囊操作提示条+可可描边（#45 已换） | - [x] |
+| M20 | 比赛通知条 | 菜单 | `#race-notice`、`updateNotice` | 浅绿胶囊通知条+深绿描边立体底边（#45 已换） | - [x] |
+| M21 | 连接状态横幅 | 菜单 | `#connection-banner`、`showBanner` | 奶黄横幅+棕色粗描边立体底边（#45 已换） | - [x] |
+| M22 | 屏幕阅读器状态文本 | 菜单 | `#race-status`（`.sr-only`） | 视觉不可见实时状态文本，文案与可见状态一致（#45 已核对，无外观） | - [x] |
 
 ## 按钮（27 项）
 
-全部为 `game/index.html` 静态按钮，样式在 `game/styles.css`（主按钮绿色渐变胶囊、次按钮 `.quiet` 半透明、触控垫 `.pad` 半透明圆钮、刺激档位按钮选中态绿色）。没有 JS 动态生成的按钮。
+全部为 `game/index.html` 静态按钮，样式在 `game/styles.css`（糖果立体胶囊钮：主按钮绿渐变+深绿底边、次按钮 `.quiet` 奶油纸面+可可描边、触控垫奶油圆盘、刺激档位选中绿填+✓+粗边；全部图标+文字、≥44px）。没有 JS 动态生成的按钮。
 
 | 编号 | 名称 | 类别 | 所在文件/函数 | 当前样子简述 | 换完 |
 | --- | --- | --- | --- | --- | --- |
-| U01 | 左转触控垫（`data-control="left"`） | 按钮 | `game/index.html` `#controls`、`.pad-left` | 左下半透明圆钮，白色 ◀，按下变绿缩小；仅触屏/窄屏显示 | - [ ] |
-| U02 | 右转触控垫（`data-control="right"`） | 按钮 | `#controls`、`.pad-right` | 右下半透明圆钮，白色 ▶，按下变绿缩小 | - [ ] |
-| U03 | 漂移触控垫（`data-control="drift"`） | 按钮 | `#controls`、`.pad-drift` | 右侧黄边半透明圆钮「漂移」，按下变黄 | - [ ] |
-| U04 | 刺激设置入口（`#thrill-button`） | 按钮 | `game/index.html`、`game/app.js` | 右侧深色胶囊钮「刺激设置」，开始页与比赛中都在 | - [ ] |
-| U05 | 画面刺激「强」（`data-thrill-visual="strong"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 半透明圆角钮，选中变绿色渐变 | - [ ] |
-| U06 | 画面刺激「弱」（`data-thrill-visual="weak"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
-| U07 | 画面刺激「关」（`data-thrill-visual="off"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
-| U08 | 声音刺激「强」（`data-thrill-audio="strong"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
-| U09 | 声音刺激「弱」（`data-thrill-audio="weak"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
-| U10 | 声音刺激「关」（`data-thrill-audio="off"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 同上 | - [ ] |
-| U11 | 刺激设置「完成」（`#thrill-close`） | 按钮 | `#thrill-panel` | 绿色渐变圆角主钮 | - [ ] |
-| U12 | 单机开始（`#start-button`） | 按钮 | `#overlay`、`.actions` | 大号绿色渐变胶囊钮带立体阴影，按下下沉 | - [ ] |
-| U13 | 重新开始（`#restart-button`） | 按钮 | `#overlay`、`.actions` | 同上，完赛后出现 | - [ ] |
-| U14 | 创建房间（`#create-room`） | 按钮 | `#room-entry` | 绿色渐变圆角钮；被邀请进房时降为次按钮样式 | - [ ] |
-| U15 | 加入房间（`#join-room`） | 按钮 | `#room-entry` | 绿色渐变圆角钮 | - [ ] |
-| U16 | 打开排行榜（`#open-leaderboard`） | 按钮 | `#room-entry` | 半透明次按钮「共同排行榜 · 最快 20 条」 | - [ ] |
-| U17 | 复制分享链接（`#copy-link`） | 按钮 | `#room-lobby` | 绿色渐变圆角钮 | - [ ] |
-| U18 | 房主开始（`#start-room`） | 按钮 | `#room-lobby` | 大号绿色渐变主钮「房主开始 · 3 秒倒计时」 | - [ ] |
-| U19 | 离开大厅（`#leave-room`） | 按钮 | `#room-lobby` | 半透明次按钮「离开」 | - [ ] |
-| U20 | 回大厅开下一局（`#next-race`） | 按钮 | `#room-bar` | 房间条里的小号半透明胶囊钮，完赛后出现 | - [ ] |
-| U21 | 退出本局（`#leave-race`） | 按钮 | `#room-bar` | 房间条里的小号半透明胶囊钮 | - [ ] |
-| U22 | 重试保存（`#retry-score-save`） | 按钮 | `#race-results` | 绿色渐变圆角钮，成绩保存失败时出现 | - [ ] |
-| U23 | 名次页看排行榜（`#results-leaderboard`） | 按钮 | `#race-results` | 半透明次按钮「共同排行榜」 | - [ ] |
-| U24 | 名次页回大厅（`#results-next`） | 按钮 | `#race-results` | 大号绿色渐变主钮「回大厅开下一局」 | - [ ] |
-| U25 | 名次页离开房间（`#results-leave`） | 按钮 | `#race-results` | 半透明次按钮「离开房间」 | - [ ] |
-| U26 | 排行榜重新读取（`#leaderboard-refresh`） | 按钮 | `#leaderboard-panel` | 半透明次按钮「重新读取」 | - [ ] |
-| U27 | 排行榜关闭（`#leaderboard-close`） | 按钮 | `#leaderboard-panel` | 绿色渐变圆角主钮「关闭」 | - [ ] |
+| U01 | 左转触控垫（`data-control="left"`） | 按钮 | `game/index.html` `#controls`、`.pad-left` | 88px 奶油圆盘「◀ 左转」，按下变绿下沉缩小（#45 已换） | - [x] |
+| U02 | 右转触控垫（`data-control="right"`） | 按钮 | `#controls`、`.pad-right` | 88px 奶油圆盘「▶ 右转」，按下变绿下沉缩小（#45 已换） | - [x] |
+| U03 | 漂移触控垫（`data-control="drift"`） | 按钮 | `#controls`、`.pad-drift` | 80px 黄色圆盘「↷ 漂移」，按下变橙下沉（#45 已换） | - [x] |
+| U04 | 刺激设置入口（`#thrill-button`） | 按钮 | `game/index.html`、`game/app.js` | 奶油胶囊「⚙ 刺激设置」可可描边立体钮（#45 已换） | - [x] |
+| U05 | 画面刺激「强」（`data-thrill-visual="strong"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U06 | 画面刺激「弱」（`data-thrill-visual="weak"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U07 | 画面刺激「关」（`data-thrill-visual="off"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U08 | 声音刺激「强」（`data-thrill-audio="strong"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U09 | 声音刺激「弱」（`data-thrill-audio="weak"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U10 | 声音刺激「关」（`data-thrill-audio="off"`） | 按钮 | `#thrill-panel`、`.thrill-choices` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U11 | 刺激设置「完成」（`#thrill-close`） | 按钮 | `#thrill-panel` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U12 | 单机开始（`#start-button`） | 按钮 | `#overlay`、`.actions` | 大号绿色立体胶囊「▶ 单机开始」，全页最醒目（#45 已换） | - [x] |
+| U13 | 重新开始（`#restart-button`） | 按钮 | `#overlay`、`.actions` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U14 | 创建房间（`#create-room`） | 按钮 | `#room-entry` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U15 | 加入房间（`#join-room`） | 按钮 | `#room-entry` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U16 | 打开排行榜（`#open-leaderboard`） | 按钮 | `#room-entry` | 黄色立体胶囊「★ 共同排行榜 · 最快 20 条」（#45 已换） | - [x] |
+| U17 | 复制分享链接（`#copy-link`） | 按钮 | `#room-lobby` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U18 | 房主开始（`#start-room`） | 按钮 | `#room-lobby` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U19 | 离开大厅（`#leave-room`） | 按钮 | `#room-lobby` | 粉色纸面「← 离开」次按钮（#45 已换） | - [x] |
+| U20 | 回大厅开下一局（`#next-race`） | 按钮 | `#room-bar` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U21 | 退出本局（`#leave-race`） | 按钮 | `#room-bar` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U22 | 重试保存（`#retry-score-save`） | 按钮 | `#race-results` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U23 | 名次页看排行榜（`#results-leaderboard`） | 按钮 | `#race-results` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U24 | 名次页回大厅（`#results-next`） | 按钮 | `#race-results` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U25 | 名次页离开房间（`#results-leave`） | 按钮 | `#race-results` | 粉色纸面「← 离开房间」次按钮（#45 已换） | - [x] |
+| U26 | 排行榜重新读取（`#leaderboard-refresh`） | 按钮 | `#leaderboard-panel` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
+| U27 | 排行榜关闭（`#leaderboard-close`） | 按钮 | `#leaderboard-panel` | 糖果立体胶囊钮（图标+文字、悬停抬起/按下下沉/焦点蓝圈/禁用虚线斜纹，≥44px）（#45 已换） | - [x] |
 
 ## 核对记录（#42 盘点时）
 
@@ -168,4 +168,8 @@
 
 - #43 人物美化：P01–P19 已全部换完并勾选，截图见 `docs/screenshots/issue43-*.jpg`（玩家近景、对手同框、看台观众、比赛中跟随视角，桌面与手机）。建筑/菜单/按钮未动，仍待 #44/#45 等后续 Issue。
 
-- #44 建筑美化：B01–B49 已全部换完并勾选，截图见 `docs/screenshots/issue44-*.jpg`（五段场景、城市楼房、看台、隧道，桌面与手机）。人物未动（#43 已换），菜单/按钮未动，仍待 #45。
+- #44 建筑美化：B01–B49 已全部换完并勾选，截图见 `docs/screenshots/issue44-*.jpg`（五段场景、城市楼房、看台、隧道，桌面与手机）。
+
+- #45 菜单和按钮美化：M01–M22、U01–U27 已全部换完并勾选，截图见 `docs/screenshots/issue45-*.jpg`（首页、刺激设置、排行榜、大厅/名次示例数据、完赛、比赛中 HUD 与触控垫、倒计时、断线横幅、WebGL 失败，桌面与手机）。统一奶油纸面面板+可可描边+糖果条纹，按钮为立体糖果胶囊（悬停抬起、按下下沉、焦点蓝圈、禁用虚线斜纹、选中带✓），正文对比 ≥4.5:1、触控区 ≥44px（量测见 PR）。真实联机面板与真机触控待用户验收。
+
+- #46 集成检查：#43/#44/#45 合并后清单 117/117 全勾；最高画质档桌面与手机视口核对记录见 `docs/turbo-finest-visual-check.md`，截图见 `docs/screenshots/issue46-*.jpg`。真机核对与弱手机提示方式待用户确认。
