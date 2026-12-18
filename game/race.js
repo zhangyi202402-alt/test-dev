@@ -5,6 +5,14 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  /* Linked split gates (#52): pure rule in linked-switch.js, loaded
+   * before this file in the page and required directly under node.
+   * Optional at runtime so the formal track works exactly as before
+   * when no gate groups are configured. */
+  const LinkedSwitch = (typeof globalThis !== "undefined"
+      && globalThis.TurboLinkedSwitch)
+    || (typeof require === "function" ? require("./linked-switch.js") : null);
+
   /*
    * Shared race model for desktop and mobile.
    *
@@ -514,6 +522,14 @@
       rankDelta: 0,
       rankNoticeSeconds: 0,
       rivalTuning: resolveRivalTuning(options.rivalTuning),
+      // Linked split gates (#52) exist only when configured -- the
+      // validation scene passes true / a config list.  The formal
+      // track and multiplayer rooms pass nothing, so their physics,
+      // server validation and results are unchanged.
+      linkedSwitches: !options.multiplayer && options.linkedSwitches && LinkedSwitch
+        ? LinkedSwitch.createLinkedSwitches(
+            Array.isArray(options.linkedSwitches) ? options.linkedSwitches : undefined)
+        : null,
       // Same-race snails arrive from the room server, never from local AI.
       rivals: options.multiplayer ? []
         : RIVAL_DEFS.map((d) => ({ ...d, position: d.grid, x: d.lane, speed: 0, finishedMs: null })),
@@ -523,7 +539,7 @@
   function startRace(state) {
     return state.phase === "ready" ? { ...state, phase: "countdown" } : state;
   }
-  function restartRace() { return createRace(); }
+  function restartRace(options = {}) { return createRace(options); }
 
   function racePosition(state) {
     return 1 + state.rivals.filter((r) => r.position > state.position).length;
@@ -675,6 +691,26 @@
     const position = Math.min(state.position + speed * distanceFactor * dt, FINISH_Z + 12000);
     const elapsedMs = state.elapsedMs + dt * 1000;
 
+    /* Linked split gates (#52), validation scene only: pressing a
+     * plate flips its pair (one open, one closed); the closed lane
+     * is a soft guardrail -- grass speed and a bounded guide towards
+     * the open side, never a fall or a trap. */
+    let linkedSwitches = state.linkedSwitches || null;
+    let gateSurface = null;
+    if (linkedSwitches && LinkedSwitch) {
+      const stepped = LinkedSwitch.stepLinkedSwitches(linkedSwitches,
+        { position: state.position, x: state.playerX },
+        { position, x: playerX }, dt);
+      linkedSwitches = stepped.state;
+      const effect = LinkedSwitch.gateEffectAt(linkedSwitches, position, playerX, dt);
+      if (effect) {
+        playerX = clamp(playerX + effect.guideDx, -2.6, 3.1);
+        if (guardActive) playerX = clamp(playerX, state.guardMinX, state.guardMaxX);
+        speed = Math.min(speed, OFFROAD_SPEED);
+        gateSurface = "gate-closed";
+      }
+    }
+
     /* Boost pads have to be driven over, in their lane */
     const boostsHit = [...state.boostsHit];
     const landed = segmentAt(position);
@@ -704,7 +740,9 @@
     const next = {
       ...state,
       position, playerX, speed, elapsedMs, boostSeconds, boostsHit, rivals,
-      drifting: wantDrift, driftCharge, steer: steering, surface,
+      drifting: wantDrift, driftCharge, steer: steering,
+      surface: gateSurface || surface,
+      linkedSwitches,
       shortcutUsed: state.shortcutUsed || surface === "shortcut",
       phase: finished ? "finished" : "running",
       safePointId: safePoint.id,
@@ -750,6 +788,10 @@
       next.guardMinX = onPlanks ? back.x - 0.42 : -guardHalf;
       next.guardMaxX = onPlanks ? back.x + 0.42 : guardHalf;
       next.lastFallZoneId = fellIn.id;
+      // Falling back to the safe point restores the section's gates
+      // to their configured initial side (#52 design table).
+      if (next.linkedSwitches && LinkedSwitch)
+        next.linkedSwitches = LinkedSwitch.resetLinkedSwitches(next.linkedSwitches);
       if (!state.multiplayer) {
         const rankAfterFall = racePosition(next);
         if (rankAfterFall !== next.rank) {
@@ -774,6 +816,6 @@
     createRace, startRace, restartRace, stepRace,
     racePosition, rivalGaps, RIVAL_DEFS, RIVAL_TUNING, RANK_NOTICE_SECONDS,
     resolveRivalTuning, rubberBandFactor, rivalTargetSpeed, stepRival,
-    clamp, lerp,
+    clamp, lerp, LinkedSwitch,
   };
 });

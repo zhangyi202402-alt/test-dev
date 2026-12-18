@@ -39,7 +39,11 @@
       }) : null;
 
   let W = 0, H = 0, DPR = 1;
-  let state = R.createRace();
+  // Linked split-gate validation scene (#52): ?gates enables the two
+  // configured gate groups on the opening straights.  Without it the
+  // formal track is unchanged; multiplayer never enables gates.
+  const gatesEnabled = params.has("gates");
+  let state = R.createRace({ linkedSwitches: gatesEnabled });
   let clock = 0;
   let renderer3d = null;
   // Danger tension (#29): pure sensing in danger.js, drawn here as an
@@ -281,8 +285,12 @@
     // Falling (#26) outranks every other note: say what happened and
     // that the race continues from the safe point under guardrails.
     const nearEdge = thrill.visual !== "off" && dangerVisual.fall >= 0.15;
+    const gateNotice = state.linkedSwitches && state.linkedSwitches.noticeSeconds > 0
+      ? state.linkedSwitches.notice : "";
     const note = state.phase !== "running" ? ""
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
+      : gateNotice ? gateNotice
+      : state.surface === "gate-closed" ? "这扇门关着，软护栏把你导向开启一侧"
       : nearEdge ? "危险边缘！再出去会掉落"
       : state.surface === "grass" ? "草地里好慢，快回赛道！"
       : state.surface === "shortcut" ? "木板桥近道！"
@@ -311,6 +319,20 @@
         clamp(Math.min(W, H) * 0.055, 22, 44),
         gained ? "#3dff9a" : "#ffd166", "center", 900);
       ctx.restore();
+    }
+
+    // Linked-gate state pill (#52 validation): both groups' open
+    // side stays readable, matching the doors and the switch notice.
+    if (state.linkedSwitches && state.phase === "running") {
+      const label = state.linkedSwitches.groups.map((group) =>
+        `${group.label} ${group.openSide === "left" ? "左开右关" : "右开左关"}`).join(" · ");
+      const size = clamp(big * 0.34, 13, 19);
+      ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const w = Math.min(W - 24, ctx.measureText(label).width + 36);
+      const y = H - clamp(H * 0.16, 92, 132) - 34;
+      roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
+        "rgba(8,30,20,.55)");
+      text(label, W / 2, y, size, "#ffffff", "center", 800);
     }
 
     if (state.drifting || state.driftCharge > 0.1) {
@@ -511,7 +533,7 @@
   syncThrillUi();
 
   startButton.addEventListener("click", () => { begin(); state = R.startRace(state); });
-  restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace()); });
+  restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace({ linkedSwitches: gatesEnabled })); });
 
   const keys = { ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right",
     d: "right", D: "right", " ": "drift" };
@@ -521,7 +543,7 @@
       event.preventDefault(); begin(); state = R.startRace(state); return;
     }
     if (!state.multiplayer && (event.key === "r" || event.key === "R")) {
-      begin(); state = R.startRace(R.restartRace()); return;
+      begin(); state = R.startRace(R.restartRace({ linkedSwitches: gatesEnabled })); return;
     }
     if (event.key === "q" || event.key === "Q") {
       const next = qualityModes[(qualityModes.indexOf(qualityMode) + 1) % qualityModes.length];
@@ -567,7 +589,8 @@
   ["pointerup", "pointercancel"].forEach((name) => hud.addEventListener(name, releaseScreen));
 
   if (params.has("demo")) {
-    state = { ...R.createRace(), phase: params.get("phase") || "running",
+    state = { ...R.createRace({ linkedSwitches: gatesEnabled }),
+      phase: params.get("phase") || "running",
       position: Number(params.get("z") || 30000), playerX: Number(params.get("x") || 0),
       speed: Number(params.get("speed") || 8000), elapsedMs: Number(params.get("ms") || 18420),
       steer: Number(params.get("steer") || 0), drifting: params.has("drift"),
@@ -578,6 +601,16 @@
       guardZoneId: params.has("notice") ? "bridge" : null,
       countdown: Number(params.get("countdown") || 2.4) };
     state.surface = R.surfaceAt(state.position, state.playerX);
+    // ?gates&open=right,left poses each group's open side for a
+    // still screenshot; live driving flips them via the plates.
+    if (state.linkedSwitches && params.get("open")) {
+      const sides = params.get("open").split(",");
+      state.linkedSwitches = { ...state.linkedSwitches,
+        groups: state.linkedSwitches.groups.map((group, i) => ({
+          ...group, openSide: sides[i] === "right" ? "right" : "left" })),
+        notice: params.has("notice") ? "分流门切换：右开左关" : "",
+        noticeSeconds: params.has("notice") ? 2 : 0 };
+    }
     // ?demo&pack puts the rivals in a tight chasing pack around the
     // player; ?rankup / ?rankdown show the rank-change notice.
     const offsets = params.has("lead")

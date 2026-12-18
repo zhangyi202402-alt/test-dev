@@ -951,6 +951,178 @@ function buildTrackMeshes(world, race, track3d) {
   return { group, boostMaterial, boostPads, sceneryPlan: environment.sceneryPlan };
 }
 
+/* Linked split gates (#52): same-colour door pair + trigger plates.
+ * Built from the validation config but only shown while the race
+ * state actually carries linked switches, so the formal track and
+ * multiplayer rooms look exactly as before.  Open door: panel raised,
+ * green arrow; closed door: panel down across its lane, red cross.
+ * Both panels animate together from the rule's anim progress. */
+function gateDoorTexture(open, color) {
+  return canvasTexture(512, 192, (ctx, w, h) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "rgba(255,255,255,.9)";
+    ctx.lineWidth = 14;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = open ? "#0d7a43" : "#b42318";
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, 62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 16;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (open) {           // green up arrow: this side is passable
+      ctx.moveTo(w / 2, h / 2 + 38);
+      ctx.lineTo(w / 2, h / 2 - 34);
+      ctx.moveTo(w / 2 - 28, h / 2 - 8);
+      ctx.lineTo(w / 2, h / 2 - 38);
+      ctx.lineTo(w / 2 + 28, h / 2 - 8);
+    } else {              // red cross: soft guardrail this side
+      ctx.moveTo(w / 2 - 30, h / 2 - 30);
+      ctx.lineTo(w / 2 + 30, h / 2 + 30);
+      ctx.moveTo(w / 2 + 30, h / 2 - 30);
+      ctx.lineTo(w / 2 - 30, h / 2 + 30);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 54px system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(open ? "开" : "关", w / 2 - 150, h / 2);
+    ctx.fillText(open ? "开" : "关", w / 2 + 150, h / 2);
+  });
+}
+
+function buildLinkedGates(world, race) {
+  const group = new THREE.Group();
+  group.name = "linked-gates";
+  group.visible = false;
+  const doors = [];
+  const configs = race.LinkedSwitch ? race.LinkedSwitch.VALIDATION_GATES : [];
+  for (const config of configs) {
+    const color = new THREE.Color(config.color);
+    const frameMaterial = new THREE.MeshStandardMaterial({
+      color, roughness: 0.55, emissive: color, emissiveIntensity: 0.18,
+    });
+    const gatePoint = world.pointAt(config.gateSegment * race.SEGMENT_LENGTH, 0);
+    const gate = new THREE.Group();
+    gate.position.set(gatePoint.x, gatePoint.y, gatePoint.z);
+    gate.rotation.y = -gatePoint.heading;
+    // Posts at both edges and the centre divide the fork in two.
+    for (const x of [-21, 0, 21]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(1.1, 11, 1.1), frameMaterial);
+      post.position.set(x, 5.5, 0);
+      post.castShadow = true;
+      post.name = "linked-gate-post";
+      gate.add(post);
+    }
+    const banner = new THREE.Mesh(
+      new THREE.BoxGeometry(43, 2.6, 0.6),
+      new THREE.MeshStandardMaterial({
+        map: textTexture(`${config.label} · 联动分流门`, config.color),
+        roughness: 0.55,
+      }),
+    );
+    banner.position.y = 11.6;
+    banner.name = "linked-gate-banner";
+    gate.add(banner);
+    const openMaterial = new THREE.MeshStandardMaterial({
+      map: gateDoorTexture(true, config.color), roughness: 0.6,
+      transparent: true, opacity: 0.96,
+    });
+    const closedMaterial = new THREE.MeshStandardMaterial({
+      map: gateDoorTexture(false, config.color), roughness: 0.6,
+      transparent: true, opacity: 0.96,
+    });
+    for (const side of ["left", "right"]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(19.6, 6.4, 0.55), closedMaterial);
+      panel.position.set(side === "left" ? -10.5 : 10.5, 3.2, 0);
+      panel.castShadow = true;
+      panel.name = `linked-gate-door-${side}`;
+      gate.add(panel);
+      doors.push({ groupId: config.id, side, panel, openMaterial, closedMaterial });
+    }
+    group.add(gate);
+    // Lane tint over the gate zone: green on the open half, red on
+    // the closed half, swapped with the doors so the route reads
+    // from the fork approach.
+    const zoneMid = (config.gateSegment + config.zoneSegments / 2) * race.SEGMENT_LENGTH;
+    const tints = {};
+    for (const side of ["left", "right"]) {
+      const tint = orientedPlane(world, zoneMid,
+        side === "left" ? -0.5 : 0.5, 20.6, config.zoneSegments * 2, 0.06);
+      tint.material = new THREE.MeshBasicMaterial({
+        color: 0x2fa36b, transparent: true, opacity: 0.16, depthWrite: false,
+      });
+      tint.renderOrder = 1;
+      tint.name = `linked-gate-tint-${side}`;
+      group.add(tint);
+      tints[side] = tint;
+    }
+    doors.push({ groupId: config.id, tints });
+    // Trigger plates: full-width same-colour strips with a sign, so
+    // plate, doors and banner read as one linked set.
+    for (const segment of config.plateSegments) {
+      const plate = orientedPlane(world, (segment + 0.5) * race.SEGMENT_LENGTH,
+        0, 40, 2, 0.1);
+      plate.material = new THREE.MeshStandardMaterial({
+        color, roughness: 0.5, emissive: color, emissiveIntensity: 0.35,
+        transparent: true, opacity: 0.92,
+      });
+      plate.name = "linked-gate-plate";
+      group.add(plate);
+      doors.push({ groupId: config.id, plate });
+      const signPoint = world.pointAt(segment * race.SEGMENT_LENGTH, -1.45);
+      const sign = new THREE.Group();
+      sign.position.set(signPoint.x, signPoint.y, signPoint.z);
+      sign.rotation.y = -signPoint.heading;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 4.4, 8),
+        new THREE.MeshStandardMaterial({ color: 0x6d4a26, roughness: 0.9 }));
+      post.position.y = 2.2;
+      const board = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.9, 0.24),
+        new THREE.MeshStandardMaterial({
+          map: textTexture(`${config.label}触发板`, config.color), roughness: 0.6,
+        }));
+      board.position.y = 4.6;
+      board.name = "linked-gate-sign";
+      sign.add(post, board);
+      group.add(sign);
+    }
+  }
+  function sync(state, clock) {
+    const switches = state && state.linkedSwitches;
+    group.visible = Boolean(switches);
+    if (!switches) return;
+    for (const item of doors) {
+      const gateGroup = switches.groups.find((g) => g.id === item.groupId);
+      if (!gateGroup) continue;
+      if (item.panel) {
+        const open = gateGroup.openSide === item.side;
+        // anim 0..1 swings both panels together after a flip: the
+        // newly open panel rises, the newly closed one drops.
+        const t = gateGroup.anim;
+        const eased = t * t * (3 - 2 * t);
+        const raised = open ? eased : 1 - eased;
+        item.panel.position.y = 3.2 + raised * 5.6;
+        item.panel.material = open ? item.openMaterial : item.closedMaterial;
+      } else if (item.tints) {
+        for (const side of ["left", "right"]) {
+          const open = gateGroup.openSide === side;
+          item.tints[side].material.color.set(open ? 0x2fa36b : 0xd64541);
+          item.tints[side].material.opacity = open ? 0.13 : 0.2;
+        }
+      } else if (item.plate) {
+        const flash = gateGroup.plateFlashSeconds > 0;
+        item.plate.material.emissiveIntensity = flash
+          ? 1.1 : 0.35 + Math.sin(clock * 5) * 0.12;
+        item.plate.material.opacity = flash ? 1 : 0.92;
+      }
+    }
+  }
+  return { group, sync };
+}
+
 function material(color, roughness = 0.62) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02 });
 }
@@ -1127,6 +1299,8 @@ export function createRenderer({
 
   const track = buildTrackMeshes(world, race, track3d);
   scene.add(track.group);
+  const linkedGates = buildLinkedGates(world, race);
+  scene.add(linkedGates.group);
   const effects = createEffects(THREE, scene);
   const quality = createQualityController({
     mode: normalizeQualityMode(qualityMode),
@@ -1349,6 +1523,7 @@ export function createRenderer({
       camera,
     });
     track.boostMaterial.opacity = 0.82 + Math.sin(clock * 7) * 0.14;
+    linkedGates.sync(state, clock);
     renderer.render(scene, camera);
   }
 
