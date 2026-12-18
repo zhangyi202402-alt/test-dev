@@ -79,13 +79,15 @@
 
     let edge = 0;
     let zoneId = null;
-    if (race && Array.isArray(race.DANGER_ZONES) && !state.guardZoneId) {
+    const zones = state.track ? state.track.dangerZones
+      : race && race.DANGER_ZONES;
+    if (race && Array.isArray(zones) && !state.guardZoneId) {
       const seg = typeof race.segmentAt === "function"
-        ? race.segmentAt(state.position) : null;
+        ? race.segmentAt(state.position, state.track) : null;
       const segIndex = seg ? seg.index
         : Math.floor(state.position / (race.SEGMENT_LENGTH || 200));
       const x = finiteOr(state.playerX, 0);
-      for (const zone of race.DANGER_ZONES) {
+      for (const zone of zones) {
         if (segIndex < zone.startSeg || segIndex > zone.fallEndSeg) continue;
         let level = 0;
         if (zone.id === "bridge") {

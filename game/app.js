@@ -10,6 +10,9 @@
   const overlayCard = document.getElementById("overlay-card");
   const startButton = document.getElementById("start-button");
   const restartButton = document.getElementById("restart-button");
+  const nextLevelButton = document.getElementById("next-level-button");
+  const levelButtons = [1, 2, 3, 4, 5].map((id) =>
+    document.getElementById(`level${id}-button`));
   const statusEl = document.getElementById("race-status");
   const fallbackEl = document.getElementById("webgl-fallback");
   const params = new URLSearchParams(location.search);
@@ -39,7 +42,66 @@
       }) : null;
 
   let W = 0, H = 0, DPR = 1;
-  let state = R.createRace();
+  // Linked split-gate validation scene (#52): ?gates enables the two
+  // configured gate groups on the opening straights.  Without it the
+  // formal track is unchanged; multiplayer never enables gates.
+  const gatesEnabled = params.has("gates");
+  // Periodic lifting-bridge validation scene (#53): ?bridge enables
+  // the two configured bridges (default 8s cycle + a slower 10s
+  // one) on the opening straights.  Without it the formal track is
+  // unchanged; multiplayer never enables bridges (race.js forces
+  // them off in a room even if asked).
+  const bridgeEnabled = params.has("bridge");
+  const raceOptions = () => ({
+    linkedSwitches: gatesEnabled, periodicBridges: bridgeEnabled,
+  });
+  // Five-level campaign (#58): levels 1-2 are configuration in
+  // levels.js (#54, own track geometry), levels 3-5 are
+  // self-contained modules on formal-track sections (#55-#57).
+  // campaign.js owns the 1->2->3->4->5 order, unlock progress and
+  // the finish destination; each level keeps its independent
+  // ?level=N entry.  Single-player only: a room replaces the
+  // state with a multiplayer race on the formal track as before.
+  const Levels = window.TurboLevels;
+  const Level3 = window.TurboLevel3;
+  const level3Enabled = Boolean(Level3)
+    && (params.get("level") === "3" || params.has("level3"));
+  const Level4 = window.TurboLevel4;
+  const level4Enabled = Boolean(Level4)
+    && (params.get("level") === "4" || params.has("level4"));
+  const Level5 = window.TurboLevel5;
+  const level5Enabled = Boolean(Level5)
+    && (params.get("level") === "5" || params.has("level5"));
+  const Campaign = window.TurboCampaign || null;
+  let levelProgress = Campaign
+    ? Campaign.loadProgress(Levels ? Levels.loadProgress() : null)
+    : { completed: [], unlocked: 1 };
+  const level12Param = Levels && !gatesEnabled && !bridgeEnabled
+    ? Levels.levelById(params.get("level")) : null;
+  const requestedLevel = level5Enabled ? 5
+    : level4Enabled ? 4
+    : level3Enabled ? 3
+    : level12Param ? level12Param.id : null;
+  function currentLevelNumber() {
+    if (state.level) return state.level.id;
+    if (state.level3) return 3;
+    if (state.level4) return 4;
+    if (state.level5) return 5;
+    return null;
+  }
+  function createLevelState(id) {
+    if (id === 3 && Level3) return Level3.createLevel3Race(R);
+    if (id === 4 && Level4) return Level4.createLevel4Race(R);
+    if (id === 5 && Level5) return Level5.createLevel5Race(R);
+    return R.createRace({ level: id });
+  }
+  const createInitialState = () => (requestedLevel
+    ? createLevelState(requestedLevel) : R.createRace(raceOptions()));
+  const restartCurrentState = () => {
+    const id = currentLevelNumber();
+    return id ? createLevelState(id) : R.restartRace(raceOptions());
+  };
+  let state = createInitialState();
   let clock = 0;
   let renderer3d = null;
   // Danger tension (#29): pure sensing in danger.js, drawn here as an
@@ -143,28 +205,77 @@
     statusEl.textContent = "真 3D 画面未能启动，请换用支持 WebGL 的浏览器或刷新重试";
   }
 
+  /* The renderer draws one track; a level race carries its own,
+   * so it gets a facade with that track's geometry, one scenery
+   * theme and the level's gate configs (no periodic bridges).
+   * The formal track facade is the race module itself. */
+  function raceFacadeForState() {
+    if (!state.level) return R;
+    const track = state.track;
+    const zone = window.TurboTrack3D.SCENERY_ZONES
+      .find((item) => item.id === state.level.scene);
+    const level = Levels.levelById(state.level.id);
+    return {
+      ...R,
+      SEGMENTS: track.segments,
+      TRACK: track,
+      TRACK_LENGTH: track.segments.length * R.SEGMENT_LENGTH,
+      FINISH_Z: track.finishZ,
+      SAFE_POINTS: track.safePoints,
+      DANGER_ZONES: track.dangerZones,
+      NARROW_ZONES: track.narrowZones,
+      SCENERY_ZONES: [{ ...zone, start: 0, end: track.segments.length }],
+      GATE_CONFIGS: level ? level.gates : [],
+      BRIDGE_CONFIGS: [],
+    };
+  }
+  let rendererModule = null;
+  let rendererTrackKey = null;
+  function createRendererForState() {
+    if (renderer3d && renderer3d.dispose) renderer3d.dispose();
+    renderer3d = rendererModule.createRenderer({
+      canvas,
+      race: raceFacadeForState(),
+      track3d: window.TurboTrack3D,
+      qualityMode,
+      gateConfigs: state.level5 ? Level5.GATES
+        : state.level4 ? Level4.GATES
+        : state.level3 ? Level3.GATES : [],
+      bridgeConfigs: state.level5 ? Level5.BRIDGES
+        : state.level4 ? Level4.BRIDGES : [],
+      onQualityPrompt: showQualityPrompt,
+      onContextLost: showWebglFallback,
+      onContextRestored: () => {
+        rendererFailed = false;
+        document.body.classList.remove("webgl-unavailable");
+        if (fallbackEl) fallbackEl.hidden = true;
+        render(0);
+      },
+    });
+    rendererTrackKey = currentLevelNumber()
+      ? `level-${currentLevelNumber()}` : "formal";
+    rendererFailed = false;
+    renderer3d.resize(W, H);
+  }
+  /* Switching between the formal track and a level (menu, next
+   * level, leaving a room) rebuilds the track meshes for the
+   * state actually being raced; snail models are recreated by
+   * the renderer's own entry point, styling untouched. */
+  function ensureRendererForState() {
+    if (!rendererModule || params.get("webgl") === "off") return;
+    const key = currentLevelNumber()
+      ? `level-${currentLevelNumber()}` : "formal";
+    if (key !== rendererTrackKey) createRendererForState();
+  }
+
   async function loadRenderer() {
     if (params.get("webgl") === "off") {
       showWebglFallback();
       return;
     }
     try {
-      const module = await import("./renderer3d.js");
-      renderer3d = module.createRenderer({
-        canvas,
-        race: R,
-        track3d: window.TurboTrack3D,
-        qualityMode,
-        onQualityPrompt: showQualityPrompt,
-        onContextLost: showWebglFallback,
-        onContextRestored: () => {
-          rendererFailed = false;
-          document.body.classList.remove("webgl-unavailable");
-          if (fallbackEl) fallbackEl.hidden = true;
-          render(0);
-        },
-      });
-      renderer3d.resize(W, H);
+      rendererModule = await import("./renderer3d.js");
+      createRendererForState();
       renderer3d.render(state, clock, 0);
     } catch (error) {
       console.error("Turbo 3D renderer failed to start", error);
@@ -306,7 +417,11 @@
     drawDanger();
 
     const pad = clamp(W * 0.025, 12, 30);
-    const progress = clamp((state.position - 1600) / (R.FINISH_Z - 1600), 0, 1);
+    const levelState = state.level5 || state.level4 || state.level3;
+    const progressStart = levelState ? levelState.startZ : R.startZOf(state);
+    const progressFinish = levelState ? levelState.finishZ : R.finishZOf(state);
+    const progress = clamp(
+      (state.position - progressStart) / (progressFinish - progressStart), 0, 1);
     const railW = Math.min(W * (W < 560 ? 0.42 : 0.52), 560);
     const railX = W / 2 - railW / 2;
     const railY = pad + 6;
@@ -324,7 +439,7 @@
     }
     text("终点", railX + railW + 8, railY + 11, 10, "#fff6df", "center", 900);
     for (const rival of state.rivals) {
-      const rx = railX + railW * clamp((rival.position - 1600) / (R.FINISH_Z - 1600), 0, 1);
+      const rx = railX + railW * clamp((rival.position - progressStart) / (progressFinish - progressStart), 0, 1);
       circle(rx, railY, 5.5, rival.color || "#3b82c4");
       ctx.lineWidth = 1.8;
       ctx.strokeStyle = "#fff6df";
@@ -341,6 +456,15 @@
     text("你", railX + railW * progress, railY + 0.5, 10, "#ffffff", "center", 900);
 
     const big = clamp(Math.min(W, H) * 0.085, 34, 68);
+    if (state.level) {
+      const label = `${state.level.name} · 压力 ${state.level.pressure}/5`;
+      const size = clamp(big * 0.32, 12, 17);
+      ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const w = ctx.measureText(label).width + 30;
+      const pillY = pad + 24 + big * 0.78;
+      hudPanel(W / 2 - w / 2, pillY, w, size * 1.7, size * 0.85);
+      text(label, W / 2, pillY + size * 0.85, size, "#fff6df", "center", 800);
+    }
     hudPanel(pad - 8, pad + 14, big * 1.95, big * 1.42, 20);
     hudPanel(W - pad - big * 1.87, pad + 14, big * 1.95, big * 1.42, 20);
     hudPanel(W / 2 - big * 1.05, pad + 18, big * 2.1, big * 0.78, 18);
@@ -381,8 +505,60 @@
     // Falling (#26) outranks every other note: say what happened and
     // that the race continues from the safe point under guardrails.
     const nearEdge = thrill.visual !== "off" && dangerVisual.fall >= 0.15;
+    const gateNotice = state.linkedSwitches && state.linkedSwitches.noticeSeconds > 0
+      ? state.linkedSwitches.notice : "";
+    const bridgeNotice = state.periodicBridges
+      && state.periodicBridges.noticeSeconds > 0
+      ? state.periodicBridges.notice : "";
+    const checkpointNotice = state.level5
+      && state.level5.checkpointNoticeSeconds > 0
+      ? `${Level5.SECTIONS[state.level5.section - 1].name}存档点已过 · 失败从本段继续`
+      : "";
+    const level4Notice = state.level4 && state.level4.noticeSeconds > 0
+      ? state.level4.notice : "";
+    const inTeachingZone = state.level && state.level.formalStartSegment
+      && Math.floor(state.position / R.SEGMENT_LENGTH)
+        < state.level.formalStartSegment;
+    // Approach hints (#58 playtest tuning): the simulated
+    // playtesters' failures clustered where a new rule first
+    // appears (level 2 gates, level 4 teaching bridge), so the
+    // rule is restated at the moment of approach, not only in
+    // the overlay text and state pills.  Hints only -- no new
+    // element, no physics change.
+    const segmentNow = Math.floor(state.position / R.SEGMENT_LENGTH);
+    const gateAhead = state.linkedSwitches
+      ? state.linkedSwitches.groups.find((group) =>
+        segmentNow >= group.gateSegment - 30
+        && segmentNow < group.gateSegment)
+      : null;
+    const gateApproach = gateAhead
+      ? `前方${gateAhead.label}联动门：压触发板翻转一开一关，看绿箭头走开着的门`
+      : "";
+    const bridgeAhead = state.periodicBridges
+      ? state.periodicBridges.bridges.find((bridge) =>
+        segmentNow >= bridge.bridgeSegment - 30
+        && segmentNow < bridge.bridgeSegment
+        && (bridge.phase === "low" || bridge.phase === "warning"))
+      : null;
+    const bridgeApproach = bridgeAhead
+      ? (bridgeAhead.phase === "low"
+        ? "前方升降桥红灯低位：桥头刹车等升起，或慢速带通过"
+        : "前方升降桥黄灯预警：即将降下，抢行或桥头刹车等")
+      : "";
     const note = state.phase !== "running" ? ""
+      : level4Notice ? level4Notice
       : state.respawnNoticeSeconds > 0 ? "掉下去了！已回到安全点，护栏保护中，继续！"
+      : checkpointNotice ? checkpointNotice
+      : state.retryNoticeSeconds > 0 ? "已回到安全点，就近重试，继续！"
+      : bridgeApproach ? bridgeApproach
+      : gateApproach ? gateApproach
+      : bridgeNotice ? bridgeNotice
+      : gateNotice ? gateNotice
+      : inTeachingZone ? "教学区：压过触发板，看清一开一关，再走开着的门"
+      : state.surface === "bridge-low" ? "桥下慢速带：慢速通过，或桥头刹车等桥升起"
+      : state.surface === "bridge-rising" ? "升降桥上升中，出口坡度减速"
+      : state.surface === "bridge-warning" ? "升降桥预警：即将降下"
+      : state.surface === "gate-closed" ? "这扇门关着，软护栏把你导向开启一侧"
       : nearEdge ? "危险边缘！再出去会掉落"
       : state.surface === "grass" ? "草地里好慢，快回赛道！"
       : state.surface === "shortcut" ? "木板桥近道！"
@@ -394,7 +570,8 @@
       const noteSize = Math.min(
         clamp(Math.min(W, H) * (alarming ? 0.05 : 0.045), 18, alarming ? 38 : 34),
         (W - 28) / Math.max(1, note.length));
-      pillText(note, W / 2, H * (state.multiplayer ? 0.25 : 0.17), noteSize,
+      pillText(note, W / 2,
+        H * (state.multiplayer ? 0.25 : state.level ? 0.215 : 0.17), noteSize,
         alarming ? "#a62b12" : state.surface === "grass" ? "#8a4b00" : "#14632f",
         alarming ? "#b91c1c" : state.surface === "grass" ? "#b97a06" : "#0f5a2e");
     }
@@ -408,10 +585,94 @@
         : `▼ 被超过了 · 第 ${R.racePosition(state)} 名`;
       ctx.save();
       ctx.globalAlpha = clamp(state.rankNoticeSeconds / 0.45, 0, 1);
-      pillText(label, W / 2, H * 0.245,
+      pillText(label, W / 2, H * (state.level ? 0.275 : 0.245),
         clamp(Math.min(W, H) * 0.05, 20, 40),
         gained ? "#14632f" : "#8a4b00", gained ? "#0f5a2e" : "#b97a06");
       ctx.restore();
+    }
+
+    // Level-4 objective pill (#56): teaching first, then the two
+    // formal stages in order, so the goal is always readable.
+    if (state.level4 && state.phase === "running") {
+      const label = Level4.objectiveLabel(state);
+      const size = Math.min(clamp(big * 0.34, 13, 19),
+        (W - 60) / Math.max(1, label.length));
+      ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const w = Math.min(W - 24, ctx.measureText(label).width + 36);
+      const y = Math.max(pad + big * 1.42 + 58, H * 0.17 + 42);
+      roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
+        "rgba(8,30,20,.55)");
+      text(label, W / 2, y, size, "#ffffff", "center", 800);
+    }
+
+    // Linked-gate state pill (#52 validation): both groups' open
+    // side stays readable, matching the doors and the switch notice.
+    const gateGroups = state.linkedSwitches
+      ? state.linkedSwitches.groups.filter((group) => !state.level5
+        || group.section === Level5.SECTIONS[state.level5.section - 1].id)
+      : [];
+    if (gateGroups.length && state.phase === "running") {
+      const label = gateGroups.map((group) =>
+        `${group.label} ${group.openSide === "left" ? "左开右关" : "右开左关"}`).join(" · ");
+      const size = clamp(big * 0.34, 13, 19);
+      ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const w = Math.min(W - 24, ctx.measureText(label).width + 36);
+      const y = H - clamp(H * 0.16, 92, 132) - 34;
+      roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
+        "rgba(8,30,20,.55)");
+      text(label, W / 2, y, size, "#ffffff", "center", 800);
+    }
+
+    // Periodic-bridge state pill (#53 validation): the nearest
+    // bridge's phase, signal colour and seconds to the next change
+    // stay readable, matching the bridge-head signal lights, so the
+    // rhythm can be watched and predicted from the approach.
+    if (state.periodicBridges && state.phase === "running" && R.PeriodicBridge) {
+      const bridge = state.level5
+        ? state.periodicBridges.bridges.find((item) =>
+          item.section === Level5.SECTIONS[state.level5.section - 1].id)
+        : R.PeriodicBridge.nearestBridge(
+          state.periodicBridges, state.position);
+      if (bridge) {
+        const signal = R.PeriodicBridge.PHASE_SIGNALS[bridge.phase];
+        const label = R.PeriodicBridge.bridgeStateLabel(bridge)
+          + (W < 560 ? ""
+            : bridge.phase === "warning" ? " · 即将降下"
+            : bridge.phase === "low" ? " · 慢速带/等待"
+            : bridge.phase === "rising" ? " · 快线恢复中" : " · 快线可通行");
+        const size = clamp(big * 0.34, 13, 19);
+        ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const w = Math.min(W - 24, ctx.measureText(label).width + 52);
+        const y = H - clamp(H * 0.16, 92, 132)
+          - (gateGroups.length ? 74 : 34) - (W < 560 ? 58 : 0);
+        roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
+          "rgba(8,30,20,.55)");
+        circle(W / 2 - w / 2 + 18, y, size * 0.42,
+          signal === "green" ? "#2fa36b"
+            : signal === "red" ? "#e6392f" : "#ffd166");
+        text(label, W / 2 + 12, y, size, "#ffffff", "center", 800);
+      }
+    }
+
+    // Level-5 section pill (#57): which of the three sections the
+    // driver is in and its combination focus, above the gate pill.
+    if (state.level5 && state.phase === "running") {
+      const section = Level5.SECTIONS[state.level5.section - 1];
+      const size = clamp(big * 0.34, 13, 19);
+      ctx.font = `800 ${size}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const fullLabel = `第5关 ${section.name} · ${section.focus}`;
+      const label = ctx.measureText(fullLabel).width + 36 <= W - 24
+        ? fullLabel : `第5关 ${section.name}`;
+      const w = Math.min(W - 24, ctx.measureText(label).width + 36);
+      const pillsBelow = (gateGroups.length ? 1 : 0)
+        + (state.periodicBridges && state.periodicBridges.bridges.some(
+          (item) => item.section
+            === Level5.SECTIONS[state.level5.section - 1].id) ? 1 : 0);
+      const y = H - clamp(H * 0.16, 92, 132)
+        - (34 + pillsBelow * 37) - (W < 560 ? 58 : 0);
+      roundRect(W / 2 - w / 2, y - size * 0.9, w, size * 1.8, size * 0.9,
+        "rgba(8,30,20,.55)");
+      text(label, W / 2, y, size, "#ffd166", "center", 800);
     }
 
     if (state.drifting || state.driftCharge > 0.1) {
@@ -485,21 +746,148 @@
 
   /* ---------------- overlays ---------------- */
   let shownPhase = "";
+  function syncLevelButtons() {
+    levelButtons.forEach((button, index) => {
+      if (!button || !Campaign) return;
+      const level = Campaign.LEVELS[index];
+      const unlocked = Campaign.isUnlocked(levelProgress, level.id);
+      const done = levelProgress.completed.includes(level.id);
+      button.disabled = !unlocked;
+      button.textContent = unlocked
+        ? `${level.name}${done ? " · 已通关" : ""}`
+        : `${level.name} · 先通关第${level.id - 1}关解锁`;
+    });
+  }
+  /* Campaign entry (#58): only an unlocked level can be started
+   * from the menu / next-level button, so the order 1->5 cannot
+   * be skipped there.  The independent ?level=N entry stays as a
+   * demo/replay path; finishing through it records the level but
+   * campaign.js keeps `unlocked` at the first gap. */
+  function startLevel(id) {
+    if (!Campaign || !Campaign.isUnlocked(levelProgress, id)) return false;
+    begin();
+    state = R.startRace(createLevelState(id));
+    shownPhase = "";
+    statusEl.textContent = `${Campaign.levelById(id).name}，倒计时`;
+    return true;
+  }
+  /* Record a finish once per shown overlay and point the
+   * next-level button at the campaign destination: the next
+   * level, or back to the menu summary after level 5. */
+  function recordLevelFinish(id) {
+    if (!Campaign || !id) return null;
+    levelProgress = Campaign.saveProgress(
+      Campaign.completeLevel(levelProgress, id));
+    if (Levels && id <= 2) {
+      Levels.saveProgress(Levels.completeLevel(
+        Levels.loadProgress(), id));
+    }
+    syncLevelButtons();
+    const next = Campaign.nextAfter(id);
+    nextLevelButton.hidden = !next;
+    if (next) nextLevelButton.textContent = next.label;
+    restartButton.textContent = "重玩本关";
+    return next;
+  }
+
   function syncOverlay() {
-    if (state.phase === shownPhase) return;
-    shownPhase = state.phase;
+    const shownKey = `${state.phase}:${currentLevelNumber() || 0}`
+      + `:${state.multiplayer ? "room" : "solo"}`;
+    if (shownKey === shownPhase) return;
+    shownPhase = shownKey;
     // Finished or back in the lobby: tension audio stops at once.
     if (dangerAudio && (state.phase === "ready" || state.phase === "finished")) {
       dangerAudio.stop();
     }
+    // Level 3 is single-player: the room panel would only cover
+    // the level card, so hide it while a level state is shown.
+    const roomPanel = document.getElementById("multiplayer-panel");
+    if (roomPanel) roomPanel.style.display = currentLevelNumber() ? "none" : "";
     const hint = document.getElementById("hint");
     hint.style.display = state.phase === "running" ? "" : "none";
     hint.textContent = state.multiplayer
       ? "← / → 或 A / D 转向 · 空格漂移/刹车"
-      : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
+      : state.level5
+        ? "第5关三段综合：分流选路 → 升降桥时机 → 连续冲刺 · 段间有存档点 · R 重开本关"
+        : state.level4
+          ? "第4关：看信号灯节奏过升降桥，中段存档补给 · R 重开本关"
+          : state.level3
+            ? "第3关：连压两块触发板保持快线，绕开一块换安全路线 · R 重开本关"
+            : state.level
+              ? "← / → 或 A / D 转向 · 空格漂移/刹车 · R 就近重试（回安全点） · Q 画质"
+              : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
+    syncLevelButtons();
     if (state.phase === "ready" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "在房间大厅等待开始";
+    } else if (state.phase === "ready" && state.level5) {
+      overlay.hidden = false;
+      overlayCard.innerHTML = `
+        <p class="kicker">三段综合 · 无新元素 · 压力 5/5</p>
+        <h1>第5关 · 三段综合</h1>
+        <p class="lead">三段一次跑完，只组合已经学过的元素。</p>
+        <div class="keys">
+          <span><b>段一 分流选路</b> 连压两板走木板桥，绕开一块换主路</span>
+          <span><b>段二 升降桥时机</b> 绿灯快线、黄灯预警、红灯慢速带或桥头刹车等</span>
+          <span><b>段三 连续冲刺</b> 崖门选内/外侧线，终局升降桥后吃加速带漂移冲线</span>
+        </div>
+        <p class="tip">段间有存档点，失败从当前段继续；结尾段无新教学，一次连续挑战。五只对手最强紧追。</p>`;
+      startButton.textContent = "开始第5关";
+      startButton.hidden = false;
+      nextLevelButton.hidden = true;
+      restartButton.hidden = true;
+      statusEl.textContent = "第5关准备好后开始";
+    } else if (state.phase === "ready" && state.level4) {
+      overlay.hidden = false;
+      overlayCard.innerHTML = `
+        <p class="kicker">沙漠坡地 · 多层坡地 · 压力 4/5</p>
+        <h1>第4关 · 周期变化</h1>
+        <p class="lead">新规则只有周期升降桥：桥面按固定周期升起、降下。先在前段低压教学桥看懂节奏——绿灯高位可通行、黄灯闪烁预警即将降下、红灯低位只剩桥下慢速带——再完成两段式正式目标。</p>
+        <div class="keys">
+          <span><b>前段教学</b> 看桥头信号灯和 HUD 倒计时过教学升降桥</span>
+          <span><b>中段存档补给</b> 过存档点得加速补给，失败从中段继续</span>
+          <span><b>正式目标 1/2</b> 正式升降桥：抢高位、桥头刹车等桥升起，或慢速带通过</span>
+          <span><b>正式目标 2/2</b> 沙岔门：连压两板走内侧快线，绕开一块开外侧安全线</span>
+        </div>
+        <p class="tip">桥低位时直冲会落到桥下慢速带，不会掉落；冲出沙坡边缘会回到最近的存档点继续。五只对手强速紧追。</p>`;
+      startButton.textContent = "开始第4关";
+      startButton.hidden = false;
+      nextLevelButton.hidden = true;
+      restartButton.hidden = true;
+      statusEl.textContent = "第4关准备好后开始";
+    } else if (state.phase === "ready" && state.level3) {
+      overlay.hidden = false;
+      overlayCard.innerHTML = `
+        <p class="kicker">海岸桥梁 · 多岔路 · 压力 3/5</p>
+        <h1>第3关 · 岔路选择</h1>
+        <p class="lead">两道岔路都由联动分流门控制，你决定先开哪条：海岔门右开是木板桥近道、左开是主路发卡弯；崖岔门右开是悬崖外侧线、左开是内侧线。</p>
+        <div class="keys">
+          <span><b>连压两块触发板</b> 保持快线（木板桥 / 外侧线）</span>
+          <span><b>绕开一块触发板</b> 从草地换安全路线（主路 / 内侧线）</span>
+          <span>压一块换路、再压一块换回来，选错能改选</span>
+        </div>
+        <p class="tip">关着的门是软护栏，只会减速并把你导向开启一侧，不会卡死；掉下去回安全点继续。先开哪条、后开哪条由你决定，安全路线慢一点，快线要冒掉落的风险。五只对手中速紧追。</p>`;
+      startButton.textContent = "开始第3关";
+      startButton.hidden = false;
+      nextLevelButton.hidden = true;
+      restartButton.hidden = true;
+      statusEl.textContent = "第3关准备好后开始";
+    } else if (state.phase === "ready" && state.level) {
+      overlay.hidden = false;
+      overlayCard.innerHTML = `
+        <p class="kicker">${state.level.sceneLabel} · 压力 ${state.level.pressure}/5</p>
+        <h1>${state.level.name}</h1>
+        <p class="lead">${state.level.intro}</p>
+        <div class="keys">
+          <span><b>← →</b> 或 <b>A D</b> 转向</span>
+          <span><b>空格</b> 漂移/刹车</span>
+          <span><b>R</b> 就近重试（回安全点）</span>
+        </div>`;
+      startButton.textContent = `开始${state.level.name.split(" · ")[0]}`;
+      startButton.hidden = false;
+      nextLevelButton.hidden = true;
+      restartButton.hidden = true;
+      statusEl.textContent = `${state.level.name}，准备好后开始`;
     } else if (state.phase === "ready") {
       overlay.hidden = false;
       overlayCard.innerHTML = `
@@ -511,27 +899,103 @@
           <span><b>空格</b> 漂移/刹车</span>
           <span>手机按屏幕左/右，另有漂移按钮</span>
         </div>
-        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>`;
+        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>
+        <p class="tip">五关按顺序解锁：通关一关开启下一关；也可独立进入 <a href="?level=3">第3关 · 岔路选择</a> · <a href="?level=4">第4关 · 周期变化</a> · <a href="?level=5">第5关 · 三段综合</a></p>`;
+      startButton.textContent = "单机开始";
       startButton.hidden = false;
+      nextLevelButton.hidden = true;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
     } else if (state.phase === "finished" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "正式名次以服务器结算为准";
+    } else if (state.phase === "finished" && state.level5) {
+      overlay.hidden = false;
+      recordLevelFinish(5);
+      const summary = Level5.level5Summary(state);
+      const place = summary.place || R.racePosition(state);
+      const sectionTime = (n) => (summary.sectionTimesMs[n] === null
+        || summary.sectionTimesMs[n] === undefined
+        ? "—" : `${fmt(summary.sectionTimesMs[n])} 秒`);
+      overlayCard.innerHTML = `
+        <p class="kicker">第5关 · 三段综合 · 通关</p>
+        <h1 class="result">第 ${place} 名完赛</h1>
+        <p class="big-time">${fmt(summary.timeMs)} 秒</p>
+        <div class="keys">
+          <span>段一分流选路 <b>${sectionTime(1)}</b> · 海岔门 ${summary.seaRoute}（${summary.seaChoice}）</span>
+          <span>段二升降桥时机 <b>${sectionTime(2)}</b> · 存档点 ${summary.checkpointsReached}/3</span>
+          <span>段三连续冲刺 <b>${sectionTime(3)}</b> · 崖门 ${summary.cliffRoute}（${summary.cliffChoice}）</span>
+          <span>加速箭头 <b>${summary.boostsHit} / 2</b> · 掉落 <b>${summary.falls} 次</b>（段一 ${summary.fallsBySection[1] || 0} / 段二 ${summary.fallsBySection[2] || 0} / 段三 ${summary.fallsBySection[3] || 0}）</span>
+        </div>
+        <p class="tip">五关进度 <b>${levelProgress.completed.length} / 5 已通关</b>${Campaign && Campaign.isCampaignComplete(levelProgress) ? " · 五关全部通关！" : " · 还差未通关的关卡，回菜单按顺序补上"}</p>
+        <p class="tip"><a href="?level=5">再跑一次第5关，换个选路和过桥时机</a> · <a href="?">回正式赛道</a></p>`;
+      startButton.hidden = true;
+      restartButton.hidden = false;
+      statusEl.textContent = `第5关通关，第 ${place} 名，用时 ${fmt(summary.timeMs)} 秒`;
+    } else if (state.phase === "finished" && state.level4) {
+      overlay.hidden = false;
+      const summary = Level4.level4Summary(state);
+      const place = summary.place || R.racePosition(state);
+      overlayCard.innerHTML = `
+        <p class="kicker">第4关 · 周期变化 · 通关</p>
+        <h1 class="result">第 ${place} 名完赛</h1>
+        <p class="big-time">${fmt(summary.timeMs)} 秒</p>
+        <div class="keys">
+          <span>教学升降桥进桥 <b>${summary.teachEntry}</b></span>
+          <span>正式升降桥进桥 <b>${summary.formalEntry}</b></span>
+          <span>中段存档补给 <b>${summary.checkpointReached ? "已存档" : "未到"}</b></span>
+          <span>沙岔门 <b>${summary.gateRoute}</b>（${summary.gateChoice}）</span>
+          <span>冲出沙坡 <b>${summary.falls} 次</b></span>
+        </div>
+        <p class="tip"><a href="?level=4">再跑一次第4关，换个过桥时机</a> · <a href="?">回正式赛道</a></p>`;
+      recordLevelFinish(4);
+      startButton.hidden = true;
+      restartButton.hidden = false;
+      statusEl.textContent = `第4关通关，第 ${place} 名，用时 ${fmt(summary.timeMs)} 秒`;
+    } else if (state.phase === "finished" && state.level3) {
+      overlay.hidden = false;
+      const summary = Level3.level3Summary(state);
+      const place = summary.place || R.racePosition(state);
+      overlayCard.innerHTML = `
+        <p class="kicker">第3关 · 岔路选择 · 通关</p>
+        <h1 class="result">第 ${place} 名完赛</h1>
+        <p class="big-time">${fmt(summary.timeMs)} 秒</p>
+        <div class="keys">
+          <span>海岔门 <b>${summary.seaRoute}</b>（${summary.seaChoice}）</span>
+          <span>崖岔门 <b>${summary.cliffRoute}</b>（${summary.cliffChoice}）</span>
+          <span>出口加速箭头 <b>${summary.boostHit ? "吃到了" : "没吃到"}</b></span>
+          <span>掉落 <b>${summary.falls} 次</b></span>
+        </div>
+        <p class="tip"><a href="?level=3">再跑一次第3关，换个开启顺序</a> · <a href="?">回正式赛道</a></p>`;
+      recordLevelFinish(3);
+      startButton.hidden = true;
+      restartButton.hidden = false;
+      statusEl.textContent = `第3关通关，第 ${place} 名，用时 ${fmt(summary.timeMs)} 秒`;
     } else if (state.phase === "finished") {
       overlay.hidden = false;
+      if (state.level) recordLevelFinish(state.level.id);
       const place = state.finishPosition || R.racePosition(state);
       const medal = ["冠军！花园里最快的蜗牛", "第二名，就差一个弯", "第三名，站上花盆领奖台"][place - 1]
         || `第 ${place} 名完赛`;
+      const gateFlips = state.gateFlipsTotal
+        || (state.linkedSwitches
+          ? state.linkedSwitches.groups.reduce((sum, g) => sum + g.flips, 0) : 0);
       overlayCard.innerHTML = `
-        <p class="kicker">🏁 到达终点</p>
+        <p class="kicker">🏁 ${state.level ? `${state.level.name} · 通关` : "到达终点"}</p>
         <h1 class="result">${medal}</h1>
         <p class="big-time">${fmt(state.elapsedMs)} 秒</p>
         <div class="keys">
-          <span>➤ 绿色加速箭头 <b>${state.boostsHit.length} / 4</b></span>
-          <span>🌉 木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>
+          <span>➤ 绿色加速箭头 <b>${state.boostsHit.length} / ${state.track.boostPads.length}</b></span>
+          ${state.track.dangerZones.some((zone) => zone.id === "bridge")
+            ? `<span>🌉 木板桥近道 <b>${state.shortcutUsed ? "走过了" : "没走"}</b></span>` : ""}
+          ${state.linkedSwitches
+            ? `<span>联动分流门触发 <b>${gateFlips} 次</b></span>` : ""}
         </div>`;
       startButton.hidden = true;
+      if (!state.level) {
+        nextLevelButton.hidden = true;
+        restartButton.textContent = "重新开始";
+      }
       restartButton.hidden = false;
       statusEl.textContent = `到达终点，用时 ${fmt(state.elapsedMs)} 秒`;
     } else {
@@ -542,7 +1006,45 @@
 
   /* ---------------- loop and input ---------------- */
   let last = null, accumulator = 0, lastFalls = 0;
+  // Bridge warning beep (#53): two short tones when a nearby bridge
+  // enters its warning phase, scaled by the #31 audio setting --
+  // audio "off" (enabled false, volume 0) is exact silence, weak is
+  // quieter than strong.  Visual signal/HUD carry the same warning,
+  // so sound is never the only channel.
+  let bridgeAudioCtx = null, bridgeBeeps = 0;
+  const lastBridgePhases = new Map();
+  function maybeBridgeBeep() {
+    if (!state.periodicBridges || state.phase !== "running") return;
+    for (const bridge of state.periodicBridges.bridges) {
+      const prev = lastBridgePhases.get(bridge.id);
+      lastBridgePhases.set(bridge.id, bridge.phase);
+      if (prev === bridge.phase || bridge.phase !== "warning") continue;
+      const segment = Math.floor(state.position / R.SEGMENT_LENGTH);
+      if (segment < bridge.bridgeSegment - 70
+          || segment >= bridge.bridgeSegment + bridge.zoneSegments + 10) continue;
+      const audio = Thrill.audioParamsFor(thrill);
+      if (!audio.enabled || audio.volume <= 0) continue;
+      try {
+        bridgeAudioCtx = bridgeAudioCtx
+          || new (window.AudioContext || window.webkitAudioContext)();
+        if (bridgeAudioCtx.state === "suspended") bridgeAudioCtx.resume();
+        const t0 = bridgeAudioCtx.currentTime;
+        for (const offset of [0, 0.22]) {
+          const osc = bridgeAudioCtx.createOscillator();
+          const gain = bridgeAudioCtx.createGain();
+          osc.frequency.value = 880;
+          gain.gain.setValueAtTime(0.12 * audio.volume, t0 + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, t0 + offset + 0.16);
+          osc.connect(gain).connect(bridgeAudioCtx.destination);
+          osc.start(t0 + offset);
+          osc.stop(t0 + offset + 0.18);
+        }
+        bridgeBeeps += 1;
+      } catch (error) { /* sound is advisory; visuals already warn */ }
+    }
+  }
   function render(dt = 0) {
+    ensureRendererForState();
     dangerVisual = dangerTracker.update(state, R, dt, {
       reducedMotion: params.has("reduced")
         || Thrill.visualParamsFor(thrill).reducedMotion,
@@ -560,9 +1062,16 @@
     accumulator += dt;
     const step = 1 / 120;
     while (accumulator >= step) {
-      state = R.stepRace(state, input(), step);
+      state = state.level5 && !state.multiplayer
+        ? Level5.stepLevel5Race(R, state, input(), step)
+        : state.level4 && !state.multiplayer
+          ? Level4.stepLevel4Race(R, state, input(), step)
+          : state.level3 && !state.multiplayer
+            ? Level3.stepLevel3Race(R, state, input(), step)
+            : R.stepRace(state, input(), step);
       accumulator -= step;
     }
+    maybeBridgeBeep();
     if ((state.falls || 0) !== lastFalls) {
       lastFalls = state.falls || 0;
       if (lastFalls) statusEl.textContent = "掉下去了，已回到安全点继续比赛";
@@ -633,7 +1142,15 @@
   syncThrillUi();
 
   startButton.addEventListener("click", () => { begin(); state = R.startRace(state); });
-  restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace()); });
+  restartButton.addEventListener("click", () => { begin(); state = R.startRace(restartCurrentState()); });
+  nextLevelButton.addEventListener("click", () => {
+    const id = currentLevelNumber();
+    if (id && id < 5) startLevel(id + 1);
+    else if (id === 5) { begin(); state = R.createRace(raceOptions()); shownPhase = ""; }
+  });
+  levelButtons.forEach((button, index) => {
+    if (button) button.addEventListener("click", () => startLevel(index + 1));
+  });
 
   const keys = { ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right",
     d: "right", D: "right", " ": "drift" };
@@ -643,7 +1160,17 @@
       event.preventDefault(); begin(); state = R.startRace(state); return;
     }
     if (!state.multiplayer && (event.key === "r" || event.key === "R")) {
-      begin(); state = R.startRace(R.restartRace()); return;
+      // In levels 1-2, R is the nearby retry: back to this
+      // level's last safe point, never replaying the previous
+      // level.  Levels 3-5 restart the level (their checkpoints
+      // already soften falls inside the run).
+      if (state.level && state.phase === "running") {
+        state = R.retryFromSafePoint(state);
+        statusEl.textContent = "已回到安全点，就近重试";
+      } else {
+        begin(); state = R.startRace(restartCurrentState());
+      }
+      return;
     }
     if (event.key === "q" || event.key === "Q") {
       const next = qualityModes[(qualityModes.indexOf(qualityMode) + 1) % qualityModes.length];
@@ -690,7 +1217,8 @@
   ["pointerup", "pointercancel"].forEach((name) => hud.addEventListener(name, releaseScreen));
 
   if (params.has("demo")) {
-    state = { ...R.createRace(), phase: params.get("phase") || "running",
+    state = { ...createInitialState(),
+      phase: params.get("phase") || "running",
       position: Number(params.get("z") || 30000), playerX: Number(params.get("x") || 0),
       speed: Number(params.get("speed") || 8000), elapsedMs: Number(params.get("ms") || 18420),
       steer: Number(params.get("steer") || 0), drifting: params.has("drift"),
@@ -700,7 +1228,66 @@
       respawnNoticeSeconds: params.has("notice") ? 2 : 0,
       guardZoneId: params.has("notice") ? "bridge" : null,
       countdown: Number(params.get("countdown") || 2.4) };
-    state.surface = R.surfaceAt(state.position, state.playerX);
+    state.surface = R.surfaceAt(state.position, state.playerX, state.track);
+    // Level-5 demo poses (?level=5&demo&z=...): derive the section
+    // and checkpoints from the posed position so the HUD pill and
+    // finish summary match the scene being shown.
+    if (state.level5 && Level5) {
+      const segment = Math.floor(state.position / R.SEGMENT_LENGTH);
+      const section = Level5.sectionAtSegment(segment);
+      const checkpoints = {};
+      const sectionEnteredMs = {};
+      for (const item of Level5.SECTIONS) {
+        if (item.number > section.number) break;
+        checkpoints[item.number] = item.checkpointSegment;
+        sectionEnteredMs[item.number] = (item.number - 1) * 5200;
+      }
+      state.level5 = { ...state.level5, section: section.number,
+        checkpoints, sectionEnteredMs,
+        routesTaken: { seaGate: segment > 452 ? "shortcut" : null,
+          cliffGate: segment > 890 ? "inside" : null },
+        choices: { seaGate: segment > 438 ? "press+press" : null,
+          cliffGate: segment > 884 ? "press+press" : null },
+        finishedMs: state.phase === "finished" ? state.elapsedMs : null };
+      if (state.phase === "finished") state.finishPosition = 2;
+    }
+    // ?gates&open=right,left poses each group's open side for a
+    // still screenshot; live driving flips them via the plates.
+    if (state.linkedSwitches && params.get("open")) {
+      const sides = params.get("open").split(",");
+      state.linkedSwitches = { ...state.linkedSwitches,
+        groups: state.linkedSwitches.groups.map((group, i) => ({
+          ...group, openSide: sides[i] === "right" ? "right" : "left" })),
+        notice: params.has("notice") ? "分流门切换：右开左关" : "",
+        noticeSeconds: params.has("notice") ? 2 : 0 };
+    }
+    // ?bridge&bridgephase=warning|low|rising|high poses every
+    // bridge mid-phase for a still screenshot; live driving cycles
+    // them on pure time.  &notice shows the phase-change HUD note.
+    if (state.periodicBridges && params.get("bridgephase") && R.PeriodicBridge) {
+      const wanted = params.get("bridgephase");
+      if (R.PeriodicBridge.PHASES.includes(wanted)) {
+        state.periodicBridges = { ...state.periodicBridges,
+          bridges: state.periodicBridges.bridges.map((bridge) => {
+            const elapsed = bridge.durations[wanted] / 2;
+            return { ...bridge, phase: wanted, phaseElapsed: elapsed,
+              height01: R.PeriodicBridge.heightAt(bridge, wanted, elapsed) };
+          }),
+          notice: params.has("notice")
+            ? R.PeriodicBridge.PHASE_NOTICES[wanted] : "",
+          noticeSeconds: params.has("notice") ? 2 : 0 };
+        // The bridge notice is the point of this pose; the generic
+        // demo respawn notice would outrank it in the HUD.
+        if (params.has("notice")) {
+          state.respawnNoticeSeconds = 0;
+          state.falls = 0;
+          state.guardZoneId = null;
+        }
+        state.surface = R.PeriodicBridge.bridgeEffectAt(
+          state.periodicBridges, state.position, state.playerX)?.surface
+          || state.surface;
+      }
+    }
     // ?demo&pack puts the rivals in a tight chasing pack around the
     // player; ?rankup / ?rankdown show the rank-change notice.
     const offsets = params.has("lead")
@@ -728,6 +1315,13 @@
     get state() { return state; },
     set state(value) { state = value; shownPhase = ""; },
     begin,
+    startLevel,
+    currentLevel: () => currentLevelNumber(),
+    campaignNext: (id) => (Campaign ? Campaign.nextAfter(id) : null),
+    levelProgress: () => ({
+      completed: [...levelProgress.completed],
+      unlocked: levelProgress.unlocked,
+    }),
     get rendererReady() { return Boolean(renderer3d && !rendererFailed); },
     get rendererFailed() { return rendererFailed; },
     rendererStats: () => renderer3d ? renderer3d.stats() : null,
@@ -737,6 +1331,10 @@
     qualityPromptVisible: () => Boolean(qualityPromptEl && !qualityPromptEl.hidden),
     showQualityPrompt,
     danger: () => dangerVisual,
+    bridgeBeeps: () => bridgeBeeps,
+    level3Summary: () => (state.level3 ? Level3.level3Summary(state) : null),
+    level5Summary: () => (state.level5 ? Level5.level5Summary(state) : null),
+    level4Summary: () => (state.level4 ? Level4.level4Summary(state) : null),
     setDangerTuning: (next) => dangerTracker.setTuning(next),
     thrillSettings: () => ({ ...thrill }),
     setThrillSettings: (next) => applyThrill(next),

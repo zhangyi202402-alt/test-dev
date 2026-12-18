@@ -1089,7 +1089,7 @@ function buildEnvironmentZones(world, race, track3d) {
       setInstance(mesh, i, p, 1, item.segment);
     }, { name: "tunnel-keystone" });
   const tunnelWalls = [];
-  for (let segment = 892; segment <= 1004; segment += 4) {
+  for (let segment = 892; segment <= 1004 && segment < race.SEGMENTS.length; segment += 4) {
     for (const offset of [-1.48, 1.48]) tunnelWalls.push({ segment, offset, scale: 1, variant: segment % 3, zone: "tunnel-festival" });
   }
   chunkedInstanced(group, tunnelWalls, buildingGeometry, tunnelMaterial, (mesh, i, item) => {
@@ -1190,7 +1190,7 @@ function buildScenery(world, race, track3d) {
   const group = new THREE.Group();
   const sprites = [];
   race.SEGMENTS.forEach((segment) => {
-    const zone = track3d.zoneAt(segment.index).id;
+    const zone = track3d.zoneAt(segment.index, race.SCENERY_ZONES).id;
     segment.sprites.forEach((sprite) => {
       if (sprite.kind === "sign") sprites.push({ segment, sprite });
       else if ((zone === "mountain" || zone === "tunnel-festival")
@@ -1467,7 +1467,7 @@ function buildTrackMeshes(world, race, track3d) {
     roughness: 1, side: THREE.DoubleSide,
   });
   const chunkRows = 128;
-  for (const zone of track3d.SCENERY_ZONES) {
+  for (const zone of race.SCENERY_ZONES || track3d.SCENERY_ZONES) {
     const terrainMaterial = new THREE.MeshStandardMaterial({ map: groundTexture(zone), roughness: 1 });
     const shoulderMaterial = new THREE.MeshStandardMaterial({ color: zone.shoulder, roughness: 0.92 });
     const offsets = zone.id === "coast" ? [-2.35, -1.3, 1.3, 2.35]
@@ -1537,7 +1537,10 @@ function buildTrackMeshes(world, race, track3d) {
 
   // Coast water sits below the bridge deck on both sides.  It is scenery
   // only: the shortcut bridge and road physics remain exactly as in #20.
-  const coast = track3d.SCENERY_ZONES.find((zone) => zone.id === "coast");
+  const coast = (race.SCENERY_ZONES || track3d.SCENERY_ZONES)
+    .find((zone) => zone.id === "coast");
+  let waterMaterial = null;
+  if (coast) {
   const waterTexture = canvasTexture(384, 384, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, w, 0);
     grad.addColorStop(0, "#7fd4e8");
@@ -1568,7 +1571,7 @@ function buildTrackMeshes(world, race, track3d) {
       }
     }
   }, 1, 0.55);
-  const waterMaterial = new THREE.MeshPhysicalMaterial({
+  waterMaterial = new THREE.MeshPhysicalMaterial({
     map: waterTexture, roughness: 0.16, metalness: 0,
     clearcoat: 0.75, clearcoatRoughness: 0.22,
     transparent: true, opacity: 0.92,
@@ -1605,6 +1608,7 @@ function buildTrackMeshes(world, race, track3d) {
       const point = world.pointAt(item.segment * race.SEGMENT_LENGTH, item.offset, 0.15);
       setInstance(mesh, i, point, 1, item.segment);
     }, { name: "bridge-pier-band" });
+  }
 
   const boostMaterial = new THREE.MeshBasicMaterial({
     map: boostTexture(), transparent: true, opacity: 0.92, depthWrite: false,
@@ -1719,6 +1723,414 @@ function buildTrackMeshes(world, race, track3d) {
   return { group, boostMaterial, boostPads, waterMaterial, sceneryPlan: environment.sceneryPlan };
 }
 
+/* Linked split gates (#52): same-colour door pair + trigger plates.
+ * Built from the validation config but only shown while the race
+ * state actually carries linked switches, so the formal track and
+ * multiplayer rooms look exactly as before.  Open door: panel raised,
+ * green arrow; closed door: panel down across its lane, red cross.
+ * Both panels animate together from the rule's anim progress. */
+function gateDoorTexture(open, color) {
+  return canvasTexture(512, 192, (ctx, w, h) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "rgba(255,255,255,.9)";
+    ctx.lineWidth = 14;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = open ? "#0d7a43" : "#b42318";
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, 62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 16;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (open) {           // green up arrow: this side is passable
+      ctx.moveTo(w / 2, h / 2 + 38);
+      ctx.lineTo(w / 2, h / 2 - 34);
+      ctx.moveTo(w / 2 - 28, h / 2 - 8);
+      ctx.lineTo(w / 2, h / 2 - 38);
+      ctx.lineTo(w / 2 + 28, h / 2 - 8);
+    } else {              // red cross: soft guardrail this side
+      ctx.moveTo(w / 2 - 30, h / 2 - 30);
+      ctx.lineTo(w / 2 + 30, h / 2 + 30);
+      ctx.moveTo(w / 2 + 30, h / 2 - 30);
+      ctx.lineTo(w / 2 - 30, h / 2 + 30);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 54px system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(open ? "开" : "关", w / 2 - 150, h / 2);
+    ctx.fillText(open ? "开" : "关", w / 2 + 150, h / 2);
+  });
+}
+
+function buildLinkedGates(world, race, extraConfigs = []) {
+  const group = new THREE.Group();
+  group.name = "linked-gates";
+  group.visible = false;
+  const doors = [];
+  const configGroups = [];
+  // Validation gates (#52) plus any level gates the page passes in
+  // (#55-#57), or exactly the facade's gate configs for the
+  // level 1-2 tracks (#54); each config gets its own sub-group so
+  // sync can show only the groups the current race carries.
+  const seen = new Set();
+  const configs = [
+    ...(race.GATE_CONFIGS
+      ? race.GATE_CONFIGS
+      : race.LinkedSwitch ? race.LinkedSwitch.VALIDATION_GATES : []),
+    ...extraConfigs,
+  ].filter((config) => !seen.has(config.id) && seen.add(config.id));
+  for (const config of configs) {
+    const configGroup = new THREE.Group();
+    configGroup.name = `linked-gates-${config.id}`;
+    group.add(configGroup);
+    configGroups.push({ groupId: config.id, configGroup });
+    const color = new THREE.Color(config.color);
+    const frameMaterial = new THREE.MeshStandardMaterial({
+      color, roughness: 0.55, emissive: color, emissiveIntensity: 0.18,
+    });
+    const gatePoint = world.pointAt(config.gateSegment * race.SEGMENT_LENGTH, 0);
+    const gate = new THREE.Group();
+    gate.position.set(gatePoint.x, gatePoint.y, gatePoint.z);
+    gate.rotation.y = -gatePoint.heading;
+    // Posts at both edges and the centre divide the fork in two.
+    for (const x of [-21, 0, 21]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(1.1, 11, 1.1), frameMaterial);
+      post.position.set(x, 5.5, 0);
+      post.castShadow = true;
+      post.name = "linked-gate-post";
+      gate.add(post);
+    }
+    const banner = new THREE.Mesh(
+      new THREE.BoxGeometry(43, 2.6, 0.6),
+      new THREE.MeshStandardMaterial({
+        map: textTexture(`${config.label} · 联动分流门`, config.color),
+        roughness: 0.55,
+      }),
+    );
+    banner.position.y = 11.6;
+    banner.name = "linked-gate-banner";
+    gate.add(banner);
+    const openMaterial = new THREE.MeshStandardMaterial({
+      map: gateDoorTexture(true, config.color), roughness: 0.6,
+      transparent: true, opacity: 0.96,
+    });
+    const closedMaterial = new THREE.MeshStandardMaterial({
+      map: gateDoorTexture(false, config.color), roughness: 0.6,
+      transparent: true, opacity: 0.96,
+    });
+    for (const side of ["left", "right"]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(19.6, 6.4, 0.55), closedMaterial);
+      panel.position.set(side === "left" ? -10.5 : 10.5, 3.2, 0);
+      panel.castShadow = true;
+      panel.name = `linked-gate-door-${side}`;
+      gate.add(panel);
+      doors.push({ groupId: config.id, side, panel, openMaterial, closedMaterial });
+    }
+    configGroup.add(gate);
+    // Lane tint over the gate zone: green on the open half, red on
+    // the closed half, swapped with the doors so the route reads
+    // from the fork approach.
+    const zoneMid = (config.gateSegment + config.zoneSegments / 2) * race.SEGMENT_LENGTH;
+    const tints = {};
+    for (const side of ["left", "right"]) {
+      const tint = orientedPlane(world, zoneMid,
+        side === "left" ? -0.5 : 0.5, 20.6, config.zoneSegments * 2, 0.06);
+      tint.material = new THREE.MeshBasicMaterial({
+        color: 0x2fa36b, transparent: true, opacity: 0.16, depthWrite: false,
+      });
+      tint.renderOrder = 1;
+      tint.name = `linked-gate-tint-${side}`;
+      configGroup.add(tint);
+      tints[side] = tint;
+    }
+    doors.push({ groupId: config.id, tints });
+    // Trigger plates: full-width same-colour strips with a sign, so
+    // plate, doors and banner read as one linked set.
+    for (const segment of config.plateSegments) {
+      const plate = orientedPlane(world, (segment + 0.5) * race.SEGMENT_LENGTH,
+        0, 40, 2, 0.1);
+      plate.material = new THREE.MeshStandardMaterial({
+        color, roughness: 0.5, emissive: color, emissiveIntensity: 0.35,
+        transparent: true, opacity: 0.92,
+      });
+      plate.name = "linked-gate-plate";
+      configGroup.add(plate);
+      doors.push({ groupId: config.id, plate });
+      const signPoint = world.pointAt(segment * race.SEGMENT_LENGTH, -1.45);
+      const sign = new THREE.Group();
+      sign.position.set(signPoint.x, signPoint.y, signPoint.z);
+      sign.rotation.y = -signPoint.heading;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 4.4, 8),
+        new THREE.MeshStandardMaterial({ color: 0x6d4a26, roughness: 0.9 }));
+      post.position.y = 2.2;
+      const board = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.9, 0.24),
+        new THREE.MeshStandardMaterial({
+          map: textTexture(`${config.label}触发板`, config.color), roughness: 0.6,
+        }));
+      board.position.y = 4.6;
+      board.name = "linked-gate-sign";
+      sign.add(post, board);
+      configGroup.add(sign);
+    }
+  }
+  function sync(state, clock) {
+    const switches = state && state.linkedSwitches;
+    group.visible = Boolean(switches);
+    if (!switches) return;
+    for (const item of configGroups) {
+      item.configGroup.visible = switches.groups.some(
+        (gateGroup) => gateGroup.id === item.groupId);
+    }
+    for (const item of doors) {
+      const gateGroup = switches.groups.find((g) => g.id === item.groupId);
+      if (!gateGroup) continue;
+      if (item.panel) {
+        const open = gateGroup.openSide === item.side;
+        // anim 0..1 swings both panels together after a flip: the
+        // newly open panel rises, the newly closed one drops.
+        const t = gateGroup.anim;
+        const eased = t * t * (3 - 2 * t);
+        const raised = open ? eased : 1 - eased;
+        item.panel.position.y = 3.2 + raised * 5.6;
+        item.panel.material = open ? item.openMaterial : item.closedMaterial;
+      } else if (item.tints) {
+        for (const side of ["left", "right"]) {
+          const open = gateGroup.openSide === side;
+          item.tints[side].material.color.set(open ? 0x2fa36b : 0xd64541);
+          item.tints[side].material.opacity = open ? 0.13 : 0.2;
+        }
+      } else if (item.plate) {
+        const flash = gateGroup.plateFlashSeconds > 0;
+        item.plate.material.emissiveIntensity = flash
+          ? 1.1 : 0.35 + Math.sin(clock * 5) * 0.12;
+        item.plate.material.opacity = flash ? 1 : 0.92;
+      }
+    }
+  }
+  return { group, sync };
+}
+
+/* Periodic lifting bridges (#53): deck + slow sand strip + signal.
+ * Built from the validation config plus any level bridges the page
+ * passes in (#56 level 4), but only shown while the race state
+ * actually carries periodic bridges, so the formal track and
+ * multiplayer rooms look exactly as before.  Flush deck (high /
+ * warning) is the fast line; dropped deck (low) reveals the sand
+ * strip under it; rising deck climbs back through the strip.  The
+ * bridge-head signal matches the phase: green passable, yellow
+ * flashing warning, red low, yellow rising.  Snails on the deck
+ * ride it (see syncSnails lift). */
+function buildPeriodicBridges(world, race, extraConfigs = []) {
+  const group = new THREE.Group();
+  group.name = "periodic-bridges";
+  group.visible = false;
+  const items = [];
+  // Validation bridges (#53) plus any level bridges the page
+  // passes in (#56/#57), or exactly the facade's bridge configs
+  // for the level 1-2 tracks (#54: none); each config gets its
+  // own sub-group so sync shows only the bridges carried.
+  const seen = new Set();
+  const configs = [
+    ...(race.BRIDGE_CONFIGS
+      ? race.BRIDGE_CONFIGS
+      : race.PeriodicBridge ? race.PeriodicBridge.VALIDATION_BRIDGES : []),
+    ...extraConfigs,
+  ].filter((config) => !seen.has(config.id) && seen.add(config.id));
+  for (const config of configs) {
+    // Each bridge gets its own sub-group so sync can show only the
+    // bridges the current race actually carries.
+    const configGroup = new THREE.Group();
+    configGroup.name = `periodic-bridges-${config.id}`;
+    group.add(configGroup);
+    const color = new THREE.Color(config.color);
+    const deck = new THREE.Group();
+    deck.name = "periodic-bridge-deck";
+    const deckSideMaterial = new THREE.MeshStandardMaterial({
+      color, roughness: 0.5, emissive: color, emissiveIntensity: 0.16,
+    });
+    // Deck top: bridge colour with white forward chevrons and
+    // yellow edge stripes, so the fast line reads as a deck, not
+    // a painted patch, and its direction is obvious.
+    const deckTopMaterial = new THREE.MeshStandardMaterial({
+      map: canvasTexture(512, 128, (ctx, w, h) => {
+        ctx.fillStyle = config.color;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = "#f2c230";
+        ctx.fillRect(0, 0, 22, h);
+        ctx.fillRect(w - 22, 0, 22, h);
+        ctx.strokeStyle = "rgba(255,255,255,.92)";
+        ctx.lineWidth = 17;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(w / 2 - 105, h - 24);
+        ctx.lineTo(w / 2, 26);
+        ctx.lineTo(w / 2 + 105, h - 24);
+        ctx.stroke();
+      }),
+      roughness: 0.5, emissive: color, emissiveIntensity: 0.1,
+    });
+    const deckMaterials = [deckSideMaterial, deckSideMaterial,
+      deckTopMaterial, deckSideMaterial, deckSideMaterial, deckSideMaterial];
+    const railMaterial = new THREE.MeshStandardMaterial({
+      color: 0xf2c230, roughness: 0.55,
+      emissive: new THREE.Color(0xf2c230), emissiveIntensity: 0.12,
+    });
+    const sandMaterial = new THREE.MeshStandardMaterial({
+      color: 0xd9a960, roughness: 1, transparent: true, opacity: 0,
+      depthWrite: false,
+    });
+    for (let i = 0; i < config.zoneSegments; i++) {
+      const segment = config.bridgeSegment + i;
+      const mid = (segment + 0.5) * race.SEGMENT_LENGTH;
+      const point = world.pointAt(mid, 0, 0.28);
+      const seg = race.SEGMENTS[segment];
+      const pitch = Math.atan2(seg.y2 - seg.y1, 400);
+      const slab = new THREE.Mesh(
+        new THREE.BoxGeometry(41, 0.5, 2.08), deckMaterials);
+      slab.position.set(point.x, point.y, point.z);
+      slab.rotation.order = "YXZ";
+      slab.rotation.y = -point.heading;
+      slab.rotation.x = pitch;
+      slab.castShadow = true;
+      slab.receiveShadow = true;
+      slab.name = "periodic-bridge-slab";
+      deck.add(slab);
+      for (const side of [-1, 1]) {
+        const railPoint = world.pointAt(mid, side * 0.97, 0.95);
+        const rail = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.9, 2.08), railMaterial);
+        rail.position.set(railPoint.x, railPoint.y, railPoint.z);
+        rail.rotation.order = "YXZ";
+        rail.rotation.y = -railPoint.heading;
+        rail.rotation.x = pitch;
+        rail.name = "periodic-bridge-rail";
+        deck.add(rail);
+      }
+      const sand = orientedPlane(world, mid, 0, 40.5, 2.04, 0.07);
+      sand.material = sandMaterial;
+      sand.renderOrder = 1;
+      sand.name = "periodic-bridge-sand";
+      configGroup.add(sand);
+    }
+    configGroup.add(deck);
+    // Static supports + head gantry with the bridge name, so the
+    // structure reads even while the deck is dropped out of sight.
+    const headPoint = world.pointAt(
+      (config.bridgeSegment - 2) * race.SEGMENT_LENGTH, 0);
+    const gantry = new THREE.Group();
+    gantry.position.set(headPoint.x, headPoint.y, headPoint.z);
+    gantry.rotation.y = -headPoint.heading;
+    const postMaterial = new THREE.MeshStandardMaterial({
+      color: 0x4b5563, roughness: 0.6,
+    });
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.5, 0.6, 11, 10), postMaterial);
+      post.position.set(side * 23, 5.5, 0);
+      post.castShadow = true;
+      post.name = "periodic-bridge-post";
+      gantry.add(post);
+    }
+    const banner = new THREE.Mesh(
+      new THREE.BoxGeometry(47, 2.8, 0.6),
+      new THREE.MeshStandardMaterial({
+        map: textTexture(`${config.label} · 周期升降`, config.color),
+        roughness: 0.55,
+      }),
+    );
+    banner.position.y = 10.6;
+    banner.name = "periodic-bridge-banner";
+    gantry.add(banner);
+    configGroup.add(gantry);
+    // Advance road sign, before the head, like the danger signs.
+    const signPoint = world.pointAt(
+      (config.bridgeSegment - 10) * race.SEGMENT_LENGTH, -1.45);
+    const sign = new THREE.Group();
+    sign.position.set(signPoint.x, signPoint.y, signPoint.z);
+    sign.rotation.y = -signPoint.heading;
+    const signPost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.2, 4.4, 8),
+      new THREE.MeshStandardMaterial({ color: 0x6d4a26, roughness: 0.9 }));
+    signPost.position.y = 2.2;
+    const board = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.9, 0.24),
+      new THREE.MeshStandardMaterial({
+        map: textTexture("升降桥", "#b7791f"), roughness: 0.6,
+      }));
+    board.position.y = 4.6;
+    board.name = "periodic-bridge-sign";
+    sign.add(signPost, board);
+    configGroup.add(sign);
+    // Signal lights on both sides of the bridge head: red / yellow /
+    // green stacked, lit to match the phase (yellow flashes in the
+    // warning phase).  Readable from the approach, before braking
+    // or committing to the slow strip.
+    const lamps = [];
+    for (const side of [-1, 1]) {
+      const lampPoint = world.pointAt(
+        (config.bridgeSegment - 3) * race.SEGMENT_LENGTH, side * 1.18);
+      const signalGroup = new THREE.Group();
+      signalGroup.position.set(lampPoint.x, lampPoint.y, lampPoint.z);
+      signalGroup.rotation.y = -lampPoint.heading;
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.28, 7.6, 8), postMaterial);
+      pole.position.y = 3.8;
+      pole.castShadow = true;
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(1.7, 4.6, 0.8),
+        new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 }));
+      housing.position.y = 8.2;
+      housing.name = "periodic-bridge-signal";
+      signalGroup.add(pole, housing);
+      const lampDefs = [
+        ["red", 0xe6392f, 9.65], ["yellow", 0xffd166, 8.2],
+        ["green", 0x2fa36b, 6.75],
+      ];
+      for (const [name, lampColor, y] of lampDefs) {
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 10),
+          new THREE.MeshStandardMaterial({
+            color: lampColor, roughness: 0.35,
+            emissive: new THREE.Color(lampColor), emissiveIntensity: 0.08,
+          }));
+        lamp.position.set(0, y, 0.55);
+        lamp.name = `periodic-bridge-lamp-${name}`;
+        signalGroup.add(lamp);
+        lamps.push({ name, lamp, baseColor: new THREE.Color(lampColor) });
+      }
+      configGroup.add(signalGroup);
+    }
+    items.push({ bridgeId: config.id, configGroup, deck, sandMaterial, lamps });
+  }
+  function sync(state, clock) {
+    const bridges = state && state.periodicBridges;
+    group.visible = Boolean(bridges);
+    if (!bridges) return;
+    for (const item of items) {
+      const bridge = bridges.bridges.find((b) => b.id === item.bridgeId);
+      item.configGroup.visible = Boolean(bridge);
+      if (!bridge) continue;
+      // Warning tremble: the deck visibly shudders before it drops,
+      // on top of the flashing yellow signal and the HUD notice.
+      const shake = bridge.phase === "warning"
+        ? Math.sin(clock * 42) * 0.055 : 0;
+      item.deck.position.y = -(1 - bridge.height01) * bridge.drop + shake;
+      item.deck.position.x = bridge.phase === "warning"
+        ? Math.sin(clock * 37) * 0.03 : 0;
+      item.sandMaterial.opacity = Math.pow(1 - bridge.height01, 1.5) * 0.96;
+      const signal = race.PeriodicBridge.PHASE_SIGNALS[bridge.phase];
+      for (const { name, lamp, baseColor } of item.lamps) {
+        const lit = name === signal
+          && (bridge.phase !== "warning" || Math.sin(clock * 10) > -0.2);
+        lamp.material.emissiveIntensity = lit ? 1.6 : 0.03;
+        lamp.material.color.copy(baseColor).multiplyScalar(lit ? 1 : 0.32);
+        lamp.scale.setScalar(lit ? 1.18 : 1);
+      }
+    }
+  }
+  return { group, sync };
+}
 // #43 character materials: PBR physical surfaces -- clearcoat candy
 // shells, sheen-soft skin (subsurface approximation), glossy eyes.
 // The environment reflection texture is built once in createRenderer
@@ -2181,7 +2593,7 @@ function createSnailModel(descriptor) {
 
 export function createRenderer({
   canvas, race, track3d, onContextLost, onContextRestored, qualityMode = "auto",
-  onQualityPrompt,
+  gateConfigs = [], bridgeConfigs = [], onQualityPrompt,
 }) {
   const world = track3d.createWorld(race);
   const renderer = new THREE.WebGLRenderer({
@@ -2244,6 +2656,10 @@ export function createRenderer({
 
   const track = buildTrackMeshes(world, race, track3d);
   scene.add(track.group);
+  const linkedGates = buildLinkedGates(world, race, gateConfigs);
+  scene.add(linkedGates.group);
+  const periodicBridges = buildPeriodicBridges(world, race, bridgeConfigs);
+  scene.add(periodicBridges.group);
   const effects = createEffects(THREE, scene);
   const quality = createQualityController({
     mode: normalizeQualityMode(qualityMode),
@@ -2348,7 +2764,15 @@ export function createRenderer({
       const segment = frame.segment;
       const onShortcut = segment.shortcut
         && Math.abs(descriptor.x - segment.shortcut.center) <= segment.shortcut.width;
-      const point = world.pointAt(descriptor.position, descriptor.x, onShortcut ? 0.58 : 0.04);
+      // Periodic bridge (#53): a snail on the deck rides it up and
+      // down; dropped, it rests on the sand strip.  Off-bridge the
+      // lift is null and rendering is exactly as before.
+      const bridgeLift = race.PeriodicBridge
+        ? race.PeriodicBridge.bridgeLiftAt(
+            state.periodicBridges, descriptor.position, descriptor.x)
+        : null;
+      const point = world.pointAt(descriptor.position, descriptor.x,
+        onShortcut ? 0.58 : bridgeLift !== null ? bridgeLift + 0.04 : 0.04);
       const speedPct = clamp(descriptor.speed / race.MAX_SPEED, 0, 1.35);
       const bob = state.phase === "running"
         ? Math.abs(Math.sin(clock * (7 + speedPct * 7) + descriptor.position * 0.001)) * 0.13
@@ -2483,16 +2907,32 @@ export function createRenderer({
       camera,
     });
     track.boostMaterial.opacity = 0.82 + Math.sin(clock * 7) * 0.14;
+    linkedGates.sync(state, clock);
+    periodicBridges.sync(state, clock);
     if (track.waterMaterial) {
       track.waterMaterial.map.offset.y = -((clock * 0.035) % 1);
     }
     renderer.render(scene, camera);
   }
 
+  function dispose() {
+    scene.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+      const materials = Array.isArray(object.material)
+        ? object.material : object.material ? [object.material] : [];
+      for (const material of materials) {
+        if (material.map) material.map.dispose();
+        material.dispose();
+      }
+    });
+    renderer.dispose();
+  }
+
   return {
     render,
     resize,
     setQualityMode,
+    dispose,
     dismissQualityPrompt: () => quality.dismissPrompt(),
     chooseSmoothQuality: () => {
       const tier = quality.chooseSmooth();
@@ -2527,7 +2967,7 @@ export function createRenderer({
         drawCalls: renderer.info.render.calls,
         sceneryPlacements: track.sceneryPlan.length,
         sceneryKinds: [...new Set(track.sceneryPlan.map((item) => item.kind))],
-        currentZone: lastState ? track3d.zoneAt(Math.floor(lastState.position / race.SEGMENT_LENGTH)).id : null,
+        currentZone: lastState ? track3d.zoneAt(Math.floor(lastState.position / race.SEGMENT_LENGTH), race.SCENERY_ZONES).id : null,
         instancedMeshes,
         instancedInstances,
         triangles: renderer.info.render.triangles,

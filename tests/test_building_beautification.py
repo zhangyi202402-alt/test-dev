@@ -28,12 +28,12 @@ class BuildingBeautificationTests(unittest.TestCase):
     def test_inventory_building_rows_checked(self):
         rows = re.findall(r"^\| (B\d\d) \|.*\| - \[(.)\] \|$",
                           self.doc, re.MULTILINE)
-        self.assertEqual(49, len(rows))
+        self.assertEqual(51, len(rows))  # +B50/B51 five-levels (#58)
         self.assertTrue(all(mark == "x" for _, mark in rows), rows)
-        # #45 later ticked menus/buttons too (#46: 122/122).
+        # #45 later ticked menus/buttons too (#58: 130/130).
         others = re.findall(r"^\| ([MU]\d\d) \|.*\| - \[(.)\] \|$",
                             self.doc, re.MULTILINE)
-        self.assertEqual(54, len(others))
+        self.assertEqual(60, len(others))  # +U32-U37 five-levels (#58)
         self.assertTrue(all(mark == "x" for _, mark in others))
 
     def test_material_rules_from_issue41(self):

@@ -5,6 +5,28 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  /* Linked split gates (#52): pure rule in linked-switch.js, loaded
+   * before this file in the page and required directly under node.
+   * Optional at runtime so the formal track works exactly as before
+   * when no gate groups are configured. */
+  const LinkedSwitch = (typeof globalThis !== "undefined"
+      && globalThis.TurboLinkedSwitch)
+    || (typeof require === "function" ? require("./linked-switch.js") : null);
+
+  /* Periodic lifting bridges (#53): pure rule in periodic-bridge.js,
+   * same optional pattern as the linked gates above. */
+  const PeriodicBridge = (typeof globalThis !== "undefined"
+      && globalThis.TurboPeriodicBridge)
+    || (typeof require === "function" ? require("./periodic-bridge.js") : null);
+
+  /* Levels 1-2 (#54): pure configuration in levels.js -- layout,
+   * element list, gates, weak rival tuning, unlock progress.  The
+   * physics below stays the one engine; a level race just carries
+   * its own track built from that configuration. */
+  const Levels = (typeof globalThis !== "undefined"
+      && globalThis.TurboLevels)
+    || (typeof require === "function" ? require("./levels.js") : null);
+
   /*
    * Shared race model for desktop and mobile.
    *
@@ -51,7 +73,71 @@
   /* Track construction                                                  */
   /* ------------------------------------------------------------------ */
 
-  function buildTrack() {
+  /*
+   * Track construction from a spec (#54): the formal track below is
+   * one spec, and each level (game/levels.js) is another -- same
+   * road/boost/shortcut/narrow/safe-point construction, different
+   * layout.  A spec lists road pieces ({straight:n,hill} or
+   * {road:[enter,hold,leave,curve,hill]}), named marks between
+   * them, boost pads, an optional plank shortcut between two
+   * marks, narrow cliff stretches, extra safe points and signs.
+   * The formal spec reproduces the pre-#54 track exactly (tests
+   * lock its length, finish, boosts and safe points, and the room
+   * server mirrors them), so multiplayer, results and the
+   * leaderboard are untouched by levels existing.
+   */
+  const DEFAULT_TRACK_SPEC = {
+    roads: [
+      { straight: 18 },                                   // start straight
+      { mark: "firstBoost" },
+      { road: [28, 34, 28, 2.4, 24] },                    // steep climb, right
+      { straight: 10, hill: -12 },                        // first dive
+      { road: [26, 38, 26, -3.4, 12] },                   // left sweeper climbing
+      { road: [22, 26, 22, 3.2, -22] },                   // S-bend right, plunging
+      { mark: "secondBoost" },
+      { road: [22, 30, 22, -2.6, 20] },                   // S-bend left, climbing hard
+      { straight: 12, hill: -14 },                        // dive to the bridge
+      { mark: "shortcutEntry" },
+      { road: [30, 62, 30, 4.6, 10] },                    // long right hairpin: bridge cuts it
+      { mark: "shortcutExit" },
+      { straight: 10, hill: -12 },                        // dive off the hairpin
+      { road: [26, 36, 26, -4.2, 13.923409434] },         // hard left climbing to segment 684
+      { mark: "thirdBoost" },
+      { road: [24, 28, 24, 2.8, -18] },                   // downhill right
+      { road: [24, 34, 24, -3.6, 4] },                    // left
+      { straight: 9, hill: 6 },
+      { road: [28, 40, 28, 4.0, -10] },                   // final right
+      { mark: "fourthBoost" },
+      { road: [22, 26, 22, -2.2, 2] },
+      { straight: 14 },                                   // run to the line
+      { mark: "finish" },
+      { straight: 26 },                                   // run-off so the line can be seen
+    ],
+    boosts: [
+      { mark: "firstBoost", delta: 16, lane: -0.45 },
+      { mark: "secondBoost", delta: 6, lane: 0.45 },
+      { mark: "thirdBoost", delta: 4, lane: 0.0 },
+      { mark: "fourthBoost", delta: 8, lane: -0.45 },
+    ],
+    shortcut: { entryMark: "shortcutEntry", exitMark: "shortcutExit" },
+    narrowZones: [
+      { id: "narrow-1", kind: "narrow", label: "窄路悬崖", startSeg: 205, endSeg: 238, halfWidth: 0.60 },
+      { id: "narrow-2", kind: "narrow", label: "窄路悬崖", startSeg: 285, endSeg: 320, halfWidth: 0.60 },
+      { id: "narrow-3", kind: "narrow", label: "窄路悬崖", startSeg: 630, endSeg: 660, halfWidth: 0.60 },
+    ],
+    safePoints: [],
+    signs: [
+      { mark: "shortcutEntry", delta: -26, offset: 1.7, text: "近道 →" },
+      { mark: "shortcutEntry", delta: -8, offset: 1.55, text: "木板桥" },
+      { at: 30, offset: -1.62, text: "过山车路段" },
+      { at: 138, offset: 1.62, text: "陡坡俯冲" },
+      { at: 402, offset: 1.62, text: "陡坡俯冲" },
+      { at: 570, offset: -1.62, text: "陡坡俯冲" },
+    ],
+  };
+
+  function buildTrack(spec) {
+    const config = spec || DEFAULT_TRACK_SPEC;
     const segments = [];
     const marks = {};
     const lastY = () => (segments.length ? segments[segments.length - 1].y2 : 0);
@@ -90,52 +176,33 @@
     const mark = (name) => { marks[name] = segments.length; };
 
     /*
-     * #27 rollercoaster front (segments 0-683).  Only the hill heights
-     * change: segment counts and curves are exactly as before, and the
-     * climbs and dives sum to the same +4000 the old profile reached
-     * at segment 684, so every later segment keeps its old height.
-     * Four peaks with steep dives between them replace the old gentle
-     * undulation; the hairpin the plank bridge cuts is untouched.
-     * The last hill is fractional on purpose: easing never quite
-     * reaches a section's end height, and 13.923409434 lands segment
-     * 684 at exactly its old height, so the back is unchanged.
+     * #27 rollercoaster front (segments 0-683 of the formal track).
+     * Only the hill heights change there: segment counts and curves
+     * are exactly as before, and the climbs and dives sum to the
+     * same +4000 the old profile reached at segment 684, so every
+     * later segment keeps its old height.  Four peaks with steep
+     * dives between them replace the old gentle undulation; the
+     * hairpin the plank bridge cuts is untouched.  The last hill
+     * is fractional on purpose: easing never quite reaches a
+     * section's end height, and 13.923409434 lands segment 684 at
+     * exactly its old height, so the back is unchanged.
      */
-    straight(18);                                   // start straight
-    mark("firstBoost");
-    addRoad(28, 34, 28, 2.4, 24);                   // steep climb, right
-    straight(10, -12);                              // first dive
-    addRoad(26, 38, 26, -3.4, 12);                  // left sweeper climbing
-    addRoad(22, 26, 22, 3.2, -22);                  // S-bend right, plunging
-    mark("secondBoost");
-    addRoad(22, 30, 22, -2.6, 20);                  // S-bend left, climbing hard
-    straight(12, -14);                              // dive to the bridge
-    mark("shortcutEntry");
-    addRoad(30, 62, 30, 4.6, 10);                   // long right hairpin: bridge cuts it
-    mark("shortcutExit");
-    straight(10, -12);                              // dive off the hairpin
-    addRoad(26, 36, 26, -4.2, 13.923409434);                  // hard left climbing to segment 684
-    mark("thirdBoost");
-    addRoad(24, 28, 24, 2.8, -18);                  // downhill right
-    addRoad(24, 34, 24, -3.6, 4);                   // left
-    straight(9, 6);
-    addRoad(28, 40, 28, 4.0, -10);                  // final right
-    mark("fourthBoost");
-    addRoad(22, 26, 22, -2.2, 2);
-    straight(14);                                   // run to the line
-    mark("finish");
-    straight(26);                                   // run-off so the line can be seen
+    for (const piece of config.roads) {
+      if (piece.mark) mark(piece.mark);
+      else if (piece.straight) straight(piece.straight, piece.hill || 0);
+      else if (piece.road) addRoad(...piece.road);
+    }
 
     const finishIndex = marks.finish;
     segments[finishIndex].finish = true;
     for (let n = 7; n < 9; n++) segments[n].start = true;
 
     /* Green boost pads: short strips in a specific lane. */
-    const boostPads = [
-      { at: marks.firstBoost + 16, lane: -0.45 },
-      { at: marks.secondBoost + 6, lane: 0.45 },
-      { at: marks.thirdBoost + 4, lane: 0.0 },
-      { at: marks.fourthBoost + 8, lane: -0.45 },
-    ];
+    const resolveAt = (item) => (Number.isFinite(item.at) ? item.at
+      : marks[item.mark] + (item.delta || 0));
+    const boostPads = (config.boosts || []).map((pad) => ({
+      at: resolveAt(pad), lane: pad.lane,
+    }));
     boostPads.forEach((pad, id) => {
       for (let n = 0; n < 7; n++) {
         const seg = segments[pad.at + n];
@@ -149,36 +216,39 @@
      * Because it cuts the bend, distance along the race accrues faster
      * while you are actually on the planks -- but you still have to drive
      * every metre of it, and falling off puts you in slow grass.
+     * Levels without an optional route simply omit it (level 2).
      */
-    const s0 = marks.shortcutEntry - 6;
-    const s1 = marks.shortcutExit - 4;
-    for (let n = s0; n <= s1; n++) {
-      const seg = segments[n];
-      if (!seg) continue;
-      const rampIn = clamp((n - s0) / 22, 0, 1);
-      const rampOut = clamp((s1 - n) / 22, 0, 1);
-      const out = Math.min(rampIn, rampOut);
-      seg.shortcut = {
-        center: lerp(0.62, 1.82, easeInOut(0, 1, out)),
-        width: 0.5,
-        core: out > 0.55,
-      };
+    let shortcutRange = null;
+    if (config.shortcut) {
+      const s0 = marks[config.shortcut.entryMark] - 6;
+      const s1 = marks[config.shortcut.exitMark] - 4;
+      shortcutRange = { s0, s1 };
+      for (let n = s0; n <= s1; n++) {
+        const seg = segments[n];
+        if (!seg) continue;
+        const rampIn = clamp((n - s0) / 22, 0, 1);
+        const rampOut = clamp((s1 - n) / 22, 0, 1);
+        const out = Math.min(rampIn, rampOut);
+        seg.shortcut = {
+          center: lerp(0.62, 1.82, easeInOut(0, 1, out)),
+          width: 0.5,
+          core: out > 0.55,
+        };
+      }
     }
 
     /*
-     * Narrow cliff stretches (#27), one per front zone.  The road
-     * tapers from full width to 0.60 over ten segments, runs narrow
-     * through a bend that pushes the snail outwards, then widens
-     * again.  Physics, the road mesh, the cliff terrain and the
-     * missing guardrails all read roadHalfWidth/narrowAmount, so what
-     * the driver sees is exactly where the edge is.  Beyond a short
-     * shoulder (halfWidth + 0.20) either side is a drop (#26 respawn).
+     * Narrow cliff stretches (#27), one per front zone of the
+     * formal track.  The road tapers from full width to 0.60 over
+     * ten segments, runs narrow through a bend that pushes the
+     * snail outwards, then widens again.  Physics, the road mesh,
+     * the cliff terrain and the missing guardrails all read
+     * roadHalfWidth/narrowAmount, so what the driver sees is
+     * exactly where the edge is.  Beyond a short shoulder
+     * (halfWidth + 0.20) either side is a drop (#26 respawn).
+     * Warm-up levels configure none.
      */
-    const narrowZones = [
-      { id: "narrow-1", kind: "narrow", label: "窄路悬崖", startSeg: 205, endSeg: 238, halfWidth: 0.60 },
-      { id: "narrow-2", kind: "narrow", label: "窄路悬崖", startSeg: 285, endSeg: 320, halfWidth: 0.60 },
-      { id: "narrow-3", kind: "narrow", label: "窄路悬崖", startSeg: 630, endSeg: 660, halfWidth: 0.60 },
-    ];
+    const narrowZones = (config.narrowZones || []).map((zone) => ({ ...zone }));
     for (const zone of narrowZones) {
       zone.fallEndSeg = zone.endSeg;
       for (let n = zone.startSeg - 10; n <= zone.endSeg + 10; n++) {
@@ -202,25 +272,28 @@
      * points sit before each danger zone, plus along the planks
      * themselves, so a fall only ever
      * rewinds a little progress; the start is the fallback when no
-     * safe point has been passed yet.
+     * safe point has been passed yet.  A level with gentle curves
+     * and no bridge/narrow stretches (level 2) has no fall zones
+     * at all; its configured safe points are the nearby-retry
+     * anchors instead.
      */
     const coreSegs = segments.filter((seg) => seg.shortcut && seg.shortcut.core);
-    const bridgeZone = {
+    const bridgeZone = coreSegs.length ? {
       id: "bridge", kind: "bridge", label: "木板桥",
       startSeg: coreSegs[0].index, fallEndSeg: coreSegs[coreSegs.length - 1].index,
-      endSeg: s1, // guard protection lasts until the ramp rejoins the road
-    };
-    const dangerZones = [bridgeZone];
+      endSeg: shortcutRange.s1, // guard protection lasts until the ramp rejoins the road
+    } : null;
+    const dangerZones = bridgeZone ? [bridgeZone] : [];
     let run = null;
     segments.forEach((seg) => {
       const hard = Math.abs(seg.curve) >= 3.9
-        && !(seg.index >= bridgeZone.startSeg && seg.index <= bridgeZone.fallEndSeg);
+        && !(bridgeZone && seg.index >= bridgeZone.startSeg && seg.index <= bridgeZone.fallEndSeg);
       if (hard && !run) run = { startSeg: seg.index, endSeg: seg.index };
       if (hard && run) run.endSeg = seg.index;
       if (!hard && run) { dangerZones.push(run); run = null; }
     });
     if (run) dangerZones.push(run);
-    dangerZones.slice(1).forEach((zone, i) => {
+    dangerZones.filter((zone) => !zone.id).forEach((zone, i) => {
       zone.id = `cliff-${i + 1}`;
       zone.kind = "cliff";
       zone.label = "悬崖弯道";
@@ -234,9 +307,11 @@
     const addSafe = (id, label, segment, x, zoneId) => safePoints.push({
       id, label, segment, position: segment * SEGMENT_LENGTH, x, zoneId,
     });
-    addSafe("bridge-entry", "木板桥前安全点", marks.shortcutEntry - 10, 0.35, "bridge");
-    for (let seg = bridgeZone.startSeg + 19; seg <= bridgeZone.fallEndSeg - 25; seg += 25)
-      addSafe(`bridge-${seg}`, "木板桥安全点", seg, segments[seg].shortcut.center, "bridge");
+    if (bridgeZone) {
+      addSafe("bridge-entry", "木板桥前安全点", marks[config.shortcut.entryMark] - 10, 0.35, "bridge");
+      for (let seg = bridgeZone.startSeg + 19; seg <= bridgeZone.fallEndSeg - 25; seg += 25)
+        addSafe(`bridge-${seg}`, "木板桥安全点", seg, segments[seg].shortcut.center, "bridge");
+    }
     dangerZones.filter((z) => z.kind === "cliff").forEach((zone) =>
       addSafe(`${zone.id}-entry`, "悬崖弯道前安全点", zone.startSeg - 10, 0, zone.id));
     // A narrow stretch gets its own safe point before the taper,
@@ -247,14 +322,19 @@
       if (!safePoints.some((safe) => safe.segment <= at && at - safe.segment <= 15))
         addSafe(`${zone.id}-entry`, "窄路悬崖前安全点", at, 0, zone.id);
     });
+    for (const safe of config.safePoints || [])
+      addSafe(safe.id, safe.label, safe.segment, safe.x || 0, safe.zoneId || null);
     safePoints.sort((a, b) => a.position - b.position);
 
-    decorate(segments, marks, finishIndex, safePoints, dangerZones);
-    return { segments, marks, finishIndex, boostPads, safePoints, dangerZones, narrowZones };
+    decorate(segments, marks, finishIndex, safePoints, dangerZones, config);
+    return {
+      segments, marks, finishIndex, boostPads, safePoints, dangerZones,
+      narrowZones, finishZ: finishIndex * SEGMENT_LENGTH, startZ: 1600,
+    };
   }
 
   /* Deterministic garden scenery, so tests and screenshots are stable. */
-  function decorate(segments, marks, finishIndex, safePoints, dangerZones) {
+  function decorate(segments, marks, finishIndex, safePoints, dangerZones, config) {
     let seed = 20261216;
     const rand = () => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
@@ -289,8 +369,6 @@
     const sign = (at, offset, text, kind) => {
       if (segments[at]) segments[at].sprites.push({ kind: kind || "sign", offset, scale: 1, tint: 0, text });
     };
-    sign(marks.shortcutEntry - 26, 1.7, "近道 →");
-    sign(marks.shortcutEntry - 8, 1.55, "木板桥");
     sign(4, -1.6, "GO!");
     sign(finishIndex - 30, -1.6, "终点");
     // Safe points and cliff warnings are signed where the driver can
@@ -305,11 +383,13 @@
         sign(zone.startSeg - 16, segments[zone.startSeg].curve > 0 ? -1.62 : 1.62, "窄路悬崖");
       else sign(zone.startSeg - 16, segments[zone.startSeg].curve > 0 ? -1.62 : 1.62, "悬崖弯道");
     }
-    // Rollercoaster warnings where the road is about to drop away.
-    sign(30, -1.62, "过山车路段");
-    sign(138, 1.62, "陡坡俯冲");
-    sign(402, 1.62, "陡坡俯冲");
-    sign(570, -1.62, "陡坡俯冲");
+    // Configured signs: shortcut, rollercoaster and level teaching
+    // boards, placed by absolute segment or relative to a mark.
+    for (const item of (config && config.signs) || []) {
+      const at = Number.isFinite(item.at) ? item.at
+        : marks[item.mark] + (item.delta || 0);
+      sign(at, item.offset, item.text);
+    }
     if (segments[finishIndex]) segments[finishIndex].sprites.push({ kind: "gantry", offset: 0, scale: 1, tint: 0 });
     if (segments[20]) segments[20].sprites.push({ kind: "gantry", offset: 0, scale: 1, tint: 1 });
   }
@@ -331,27 +411,46 @@
   const RESPAWN_NOTICE_SECONDS = 2.4;
   const TRACK_LENGTH = SEGMENTS.length * SEGMENT_LENGTH;
 
-  function segmentAt(z) {
-    const i = clamp(Math.floor(z / SEGMENT_LENGTH), 0, SEGMENTS.length - 1);
-    return SEGMENTS[i];
+  /* Built level tracks are cached: geometry is immutable, only
+   * race state changes, so every attempt at a level shares it. */
+  const levelTrackCache = new Map();
+  function levelTrack(level) {
+    const config = typeof level === "object" && level !== null
+      ? level : (Levels ? Levels.levelById(level) : null);
+    if (!config) return null;
+    if (!levelTrackCache.has(config.id))
+      levelTrackCache.set(config.id, buildTrack(config.trackSpec));
+    return levelTrackCache.get(config.id);
+  }
+  function trackOf(state) { return (state && state.track) || TRACK; }
+  function finishZOf(state) { return trackOf(state).finishZ; }
+  function startZOf(state) { return trackOf(state).startZ; }
+
+  /* Every geometry lookup takes the race's track; without one it
+   * is the formal track, exactly as before levels existed. */
+  function segmentAt(z, track) {
+    const segments = (track || TRACK).segments;
+    const i = clamp(Math.floor(z / SEGMENT_LENGTH), 0, segments.length - 1);
+    return segments[i];
   }
 
-  function surfaceAt(z, x) {
-    const seg = segmentAt(z);
+  function surfaceAt(z, x, track) {
+    const seg = segmentAt(z, track);
     if (seg.shortcut && Math.abs(x - seg.shortcut.center) <= seg.shortcut.width)
       return seg.shortcut.core ? "shortcut" : "ramp";
     return Math.abs(x) <= seg.roadHalfWidth ? "road" : "grass";
   }
 
-  function safePointById(id) {
-    return SAFE_POINTS.find((safe) => safe.id === id) || SAFE_POINTS[0];
+  function safePointById(id, track) {
+    const points = (track || TRACK).safePoints;
+    return points.find((safe) => safe.id === id) || points[0];
   }
 
   /* The danger zone a snail at (z, x) has fallen in, or null.  Ordinary
    * grass is not a fall; only the bridge drop and cliff edges are. */
-  function dangerZoneAt(z, x) {
-    const seg = segmentAt(z);
-    for (const zone of DANGER_ZONES) {
+  function dangerZoneAt(z, x, track) {
+    const seg = segmentAt(z, track);
+    for (const zone of (track || TRACK).dangerZones) {
       if (seg.index < zone.startSeg || seg.index > zone.fallEndSeg) continue;
       if (zone.id === "bridge") {
         // Outer (right) edge only: the inner edge drops back to the road.
@@ -465,11 +564,11 @@
   }
 
   /* The speed a rival is trying to hold right now. */
-  function rivalTargetSpeed(rival, playerZ, tuning) {
+  function rivalTargetSpeed(rival, playerZ, tuning, track) {
     const t = resolveRivalTuning(tuning);
-    const seg = segmentAt(rival.position);
+    const seg = segmentAt(rival.position, track);
     const bend = Math.abs(seg.curve);
-    const frontPace = seg.index < FRONT_END_SEGMENT
+    const frontPace = (!track || track === TRACK) && seg.index < FRONT_END_SEGMENT
       ? lerp(1, t.frontPaceScale,
           clamp((FRONT_END_SEGMENT - seg.index) / 60, 0, 1))
       : 1;
@@ -482,10 +581,30 @@
   }
 
   function createRace(options = {}) {
+    /* A level race (#54) carries its level config and its own
+     * track; everything else -- physics, rivals, gates, safe
+     * points -- is the shared engine.  Levels are single-player
+     * only: a room always races the formal track, so a level
+     * option in multiplayer is ignored, like gates/bridges. */
+    const level = !options.multiplayer && options.level !== undefined
+        && options.level !== null && Levels
+      ? (typeof options.level === "object"
+          ? options.level : Levels.levelById(options.level))
+      : null;
+    const track = level ? levelTrack(level) : TRACK;
     return {
       phase: "ready",            // ready | countdown | running | finished
       multiplayer: Boolean(options.multiplayer),
-      position: 1600,
+      level: level ? {
+        id: level.id, name: level.name, scene: level.scene,
+        sceneLabel: level.sceneLabel, pressure: level.pressure,
+        elements: [...level.elements], newRules: [...level.newRules],
+        firstNewElement: level.firstNewElement,
+        formalStartSegment: level.formalStartSegment,
+        intro: level.intro,
+      } : null,
+      track,
+      position: track.startZ,
       playerX: 0,
       speed: 0,
       elapsedMs: 0,
@@ -497,12 +616,15 @@
       steer: 0,
       surface: "road",
       shortcutUsed: false,
+      gateFlipsTotal: 0,
       finishPosition: null,
       // Falling (#26): last safe point actually passed, fall count for
       // the room server, and guardrail protection after a respawn.
       safePointId: "start",
       falls: 0,
+      retries: 0,
       respawnNoticeSeconds: 0,
+      retryNoticeSeconds: 0,
       guardZoneId: null,
       guardUntilZ: 0,
       guardMinX: -1.15,
@@ -513,7 +635,30 @@
       rank: options.multiplayer ? null : 1 + RIVAL_DEFS.length,
       rankDelta: 0,
       rankNoticeSeconds: 0,
-      rivalTuning: resolveRivalTuning(options.rivalTuning),
+      rivalTuning: resolveRivalTuning(level
+        ? { ...level.rivalTuning, ...(options.rivalTuning || {}) }
+        : options.rivalTuning),
+      // Linked split gates (#52) exist only when configured -- the
+      // validation scene passes true / a config list.  The formal
+      // track and multiplayer rooms pass nothing, so their physics,
+      // server validation and results are unchanged.
+      linkedSwitches: level
+        ? (level.gates && level.gates.length && LinkedSwitch
+            ? LinkedSwitch.createLinkedSwitches(level.gates) : null)
+        : !options.multiplayer && options.linkedSwitches && LinkedSwitch
+          ? LinkedSwitch.createLinkedSwitches(
+              Array.isArray(options.linkedSwitches) ? options.linkedSwitches : undefined)
+          : null,
+      // Periodic lifting bridges (#53), same boundary: only when
+      // configured (the ?bridge validation scene), never in a room,
+      // so server validation, results and the leaderboard are
+      // unchanged.  Multiplayer forcing off is locked by tests.
+      // Levels 1-2 never carry the periodic rule (#54: no periodic
+      // rule before level 4), even if a caller asks for bridges.
+      periodicBridges: !level && !options.multiplayer && options.periodicBridges && PeriodicBridge
+        ? PeriodicBridge.createPeriodicBridges(
+            Array.isArray(options.periodicBridges) ? options.periodicBridges : undefined)
+        : null,
       // Same-race snails arrive from the room server, never from local AI.
       rivals: options.multiplayer ? []
         : RIVAL_DEFS.map((d) => ({ ...d, position: d.grid, x: d.lane, speed: 0, finishedMs: null })),
@@ -523,7 +668,49 @@
   function startRace(state) {
     return state.phase === "ready" ? { ...state, phase: "countdown" } : state;
   }
-  function restartRace() { return createRace(); }
+  function restartRace(options = {}) { return createRace(options); }
+
+  /*
+   * Nearby retry (#54): back to the last safe point passed in
+   * this same race -- the level's own safe points, never the
+   * previous level and never the start unless no safe point has
+   * been passed.  The clock and rivals keep running, exactly like
+   * a fall respawn; gates restore to their initial side.  This is
+   * the failure recovery for a level with no fall zones (level 2)
+   * and a voluntary reset everywhere else.
+   */
+  function retryFromSafePoint(state) {
+    if (!state || state.phase !== "running") return state;
+    const track = trackOf(state);
+    const back = safePointById(state.safePointId, track);
+    const next = {
+      ...state,
+      position: back.position,
+      playerX: back.x,
+      speed: RESPAWN_SPEED,
+      boostSeconds: 0,
+      driftCharge: 0,
+      drifting: false,
+      surface: surfaceAt(back.position, back.x, track),
+      retries: (state.retries || 0) + 1,
+      retryNoticeSeconds: RESPAWN_NOTICE_SECONDS,
+      guardZoneId: null,
+      guardUntilZ: 0,
+    };
+    if (next.linkedSwitches && LinkedSwitch)
+      next.linkedSwitches = LinkedSwitch.resetLinkedSwitches(next.linkedSwitches);
+    if (next.periodicBridges && PeriodicBridge)
+      next.periodicBridges = PeriodicBridge.resetPeriodicBridges(next.periodicBridges);
+    if (!state.multiplayer) {
+      const rank = racePosition(next);
+      if (rank !== state.rank) {
+        next.rankDelta = (state.rank || rank) - rank;
+        next.rankNoticeSeconds = RANK_NOTICE_SECONDS;
+      }
+      next.rank = rank;
+    }
+    return next;
+  }
 
   function racePosition(state) {
     return 1 + state.rivals.filter((r) => r.position > state.position).length;
@@ -544,21 +731,22 @@
     return { ahead, behind, nearest };
   }
 
-  function stepRival(rival, dt, playerZ, elapsedMs, tuning) {
+  function stepRival(rival, dt, playerZ, elapsedMs, tuning, track) {
     const t = resolveRivalTuning(tuning);
-    const target = rivalTargetSpeed(rival, playerZ, t);
+    const finishZ = (track || TRACK).finishZ;
+    const target = rivalTargetSpeed(rival, playerZ, t, track);
     const speed = rival.speed < target
       ? Math.min(target, rival.speed + ACCELERATION * t.accelFactor * dt)
       : Math.max(target, rival.speed - t.brakeRate * dt);
     // Drift towards the inside of the next bend, keeping their own
     // lane bias -- but tuck inside the edges of a narrow cliff road
     // (#27) instead of driving the full width off the cliff.
-    const ahead = segmentAt(rival.position + 2600);
+    const ahead = segmentAt(rival.position + 2600, track);
     // Look well ahead for a narrowing road so the tuck towards the
     // middle starts before the taper, not on the cliff edge itself.
     let narrowest = 1;
     for (let d = 0; d <= 6500; d += 1300)
-      narrowest = Math.min(narrowest, segmentAt(rival.position + d).roadHalfWidth);
+      narrowest = Math.min(narrowest, segmentAt(rival.position + d, track).roadHalfWidth);
     const laneLimit = Math.min(0.78, Math.max(0.3, narrowest - 0.26));
     const wanted = clamp(
       rival.lane * 0.55 + Math.sign(ahead.curve) * Math.min(0.55, Math.abs(ahead.curve) * 0.13),
@@ -566,18 +754,18 @@
     const x = rival.x + clamp(wanted - rival.x, -t.laneRate * dt, t.laneRate * dt);
     // Staggered run-off caps (by grid slot) so finished rivals do
     // not pile onto one identical point past the line.
-    const position = Math.min(rival.position + speed * dt, FINISH_Z + 5000 + rival.grid);
+    const position = Math.min(rival.position + speed * dt, finishZ + 5000 + rival.grid);
     return {
       ...rival, speed, x, position,
       finishedMs: rival.finishedMs !== null ? rival.finishedMs
-        : (position >= FINISH_Z ? elapsedMs : null),
+        : (position >= finishZ ? elapsedMs : null),
     };
   }
 
   /* Rivals may not drive through each other either: a follower tucked
    * right behind another snail in the same lane eases off and slides
    * sideways (gradually, never a teleport) until they separate. */
-  function separateRivals(rivals, dt, tuning) {
+  function separateRivals(rivals, dt, tuning, track) {
     const t = resolveRivalTuning(tuning);
     const order = rivals.map((r, i) => i)
       .sort((a, b) => rivals[b].position - rivals[a].position);
@@ -590,7 +778,7 @@
         const dx = follower.x - leader.x;
         if (dz < 0 || dz >= 650 || Math.abs(dx) >= 0.34) continue;
         const side = dx !== 0 ? Math.sign(dx) : (follower.lane >= 0 ? 1 : -1);
-        const seg = segmentAt(follower.position);
+        const seg = segmentAt(follower.position, track);
         const laneLimit = Math.min(0.85, Math.max(0.34, seg.roadHalfWidth - 0.18));
         follower.x = clamp(
           follower.x + side * Math.min(0.34 - Math.abs(dx), t.laneRate * 2 * dt),
@@ -612,7 +800,8 @@
         : { ...state, countdown };
     }
 
-    const seg = segmentAt(state.position);
+    const track = trackOf(state);
+    const seg = segmentAt(state.position, track);
     // Guardrail protection after a respawn (#26) lasts until the snail
     // has left the danger zone it fell in, so the same drop cannot
     // chain; it clamps the line and caps speed instead of helping.
@@ -630,7 +819,7 @@
     playerX = clamp(playerX, -2.6, 3.1);
     if (guardActive) playerX = clamp(playerX, state.guardMinX, state.guardMaxX);
 
-    const surface = surfaceAt(state.position, playerX);
+    const surface = surfaceAt(state.position, playerX, track);
     let boostSeconds = Math.max(0, state.boostSeconds - dt);
     let driftCharge = state.driftCharge;
     if (wantDrift && surface !== "grass") driftCharge = Math.min(1.4, driftCharge + dt);
@@ -661,8 +850,8 @@
        physics step neither moves them nor lets network jitter brake you. */
     let rivals = state.multiplayer ? state.rivals
       : separateRivals(
-        state.rivals.map((r) => stepRival(r, dt, state.position, state.elapsedMs, state.rivalTuning)),
-        dt, state.rivalTuning);
+        state.rivals.map((r) => stepRival(r, dt, state.position, state.elapsedMs, state.rivalTuning, track)),
+        dt, state.rivalTuning, track);
     for (const r of state.multiplayer ? [] : rivals) {
       if (Math.abs(r.position - state.position) < 620 && Math.abs(r.x - playerX) < 0.34) {
         if (speed > r.speed) speed = Math.max(r.speed * 0.99, speed - 6500 * dt);
@@ -672,24 +861,71 @@
     }
 
     const distanceFactor = surface === "shortcut" ? 1.42 : 1;
-    const position = Math.min(state.position + speed * distanceFactor * dt, FINISH_Z + 12000);
+    const position = Math.min(state.position + speed * distanceFactor * dt, track.finishZ + 12000);
     const elapsedMs = state.elapsedMs + dt * 1000;
+
+    /* Linked split gates (#52), validation scene only: pressing a
+     * plate flips its pair (one open, one closed); the closed lane
+     * is a soft guardrail -- grass speed and a bounded guide towards
+     * the open side, never a fall or a trap. */
+    let linkedSwitches = state.linkedSwitches || null;
+    let gateSurface = null;
+    if (linkedSwitches && LinkedSwitch) {
+      const stepped = LinkedSwitch.stepLinkedSwitches(linkedSwitches,
+        { position: state.position, x: state.playerX },
+        { position, x: playerX }, dt);
+      linkedSwitches = stepped.state;
+      if (stepped.triggered.length)
+        state = { ...state,
+          gateFlipsTotal: (state.gateFlipsTotal || 0) + stepped.triggered.length };
+      const effect = LinkedSwitch.gateEffectAt(linkedSwitches, position, playerX, dt);
+      if (effect) {
+        playerX = clamp(playerX + effect.guideDx, -2.6, 3.1);
+        if (guardActive) playerX = clamp(playerX, state.guardMinX, state.guardMaxX);
+        speed = Math.min(speed, OFFROAD_SPEED);
+        gateSurface = "gate-closed";
+      }
+    }
+
+    /* Periodic lifting bridges (#53), validation scene only: the
+     * cycle advances on pure time; a dropped deck turns its zone
+     * into the slow sand strip (grass pace, brake-and-wait is the
+     * alternative), a rising deck is a partial slope, and a flush
+     * deck is ordinary fast road.  The snail rides the deck up and
+     * down (renderer lift) -- this rule never drops or traps it. */
+    let periodicBridges = state.periodicBridges || null;
+    let bridgeSurface = null;
+    if (periodicBridges && PeriodicBridge) {
+      periodicBridges = PeriodicBridge.stepPeriodicBridges(
+        periodicBridges, dt, position).state;
+      const effect = PeriodicBridge.bridgeEffectAt(periodicBridges, position, playerX);
+      if (effect) {
+        bridgeSurface = effect.surface;
+        if (effect.slow) {
+          const cap = OFFROAD_SPEED
+            + (MAX_SPEED - OFFROAD_SPEED) * effect.speedCapFactor;
+          // Sand-strip drag: strong decel towards the cap, like
+          // grass, never a wall and never a sudden stop.
+          if (speed > cap) speed = Math.max(cap, speed - 14000 * dt);
+        }
+      }
+    }
 
     /* Boost pads have to be driven over, in their lane */
     const boostsHit = [...state.boostsHit];
-    const landed = segmentAt(position);
+    const landed = segmentAt(position, track);
     if (landed.boost && !boostsHit.includes(landed.boost.id)
         && Math.abs(playerX - landed.boost.lane) <= landed.boost.width) {
       boostsHit.push(landed.boost.id);
       boostSeconds = Math.max(boostSeconds, 2.4);
     }
 
-    const finished = position >= FINISH_Z;
+    const finished = position >= track.finishZ;
 
     /* Safe points are earned by driving past them (plank points only
      * on the planks, see below). */
-    let safePoint = safePointById(state.safePointId);
-    for (const safe of SAFE_POINTS) {
+    let safePoint = safePointById(state.safePointId, track);
+    for (const safe of track.safePoints) {
       if (safe.position <= safePoint.position || safe.position <= state.position
         || safe.position > position) continue;
       // Road safe points count when the line is crossed, even in the
@@ -704,11 +940,15 @@
     const next = {
       ...state,
       position, playerX, speed, elapsedMs, boostSeconds, boostsHit, rivals,
-      drifting: wantDrift, driftCharge, steer: steering, surface,
+      drifting: wantDrift, driftCharge, steer: steering,
+      surface: bridgeSurface || gateSurface || surface,
+      linkedSwitches,
+      periodicBridges,
       shortcutUsed: state.shortcutUsed || surface === "shortcut",
       phase: finished ? "finished" : "running",
       safePointId: safePoint.id,
       respawnNoticeSeconds: Math.max(0, (state.respawnNoticeSeconds || 0) - dt),
+      retryNoticeSeconds: Math.max(0, (state.retryNoticeSeconds || 0) - dt),
       guardZoneId: guardActive ? state.guardZoneId : null,
     };
 
@@ -731,9 +971,9 @@
      * when none has been -- with the clock, rivals and boost history
      * untouched.  Only this snail moves; AI and remote snails are
      * never respawned by local physics. */
-    const fellIn = !finished && !guardActive ? dangerZoneAt(position, playerX) : null;
+    const fellIn = !finished && !guardActive ? dangerZoneAt(position, playerX, track) : null;
     if (fellIn) {
-      const back = safePoint.position <= position ? safePoint : SAFE_POINTS[0];
+      const back = safePoint.position <= position ? safePoint : track.safePoints[0];
       const onPlanks = back.x > 1.2;
       next.position = back.position;
       next.playerX = back.x;
@@ -741,7 +981,7 @@
       next.boostSeconds = 0;
       next.driftCharge = 0;
       next.drifting = false;
-      next.surface = surfaceAt(back.position, back.x);
+      next.surface = surfaceAt(back.position, back.x, track);
       next.falls = (state.falls || 0) + 1;
       next.respawnNoticeSeconds = RESPAWN_NOTICE_SECONDS;
       next.guardZoneId = fellIn.id;
@@ -750,6 +990,14 @@
       next.guardMinX = onPlanks ? back.x - 0.42 : -guardHalf;
       next.guardMaxX = onPlanks ? back.x + 0.42 : guardHalf;
       next.lastFallZoneId = fellIn.id;
+      // Falling back to the safe point restores the section's gates
+      // to their configured initial side (#52 design table).
+      if (next.linkedSwitches && LinkedSwitch)
+        next.linkedSwitches = LinkedSwitch.resetLinkedSwitches(next.linkedSwitches);
+      // Falling back also resets the bridge cycle to high/passable
+      // (#53 design table), so the retry sees the open state first.
+      if (next.periodicBridges && PeriodicBridge)
+        next.periodicBridges = PeriodicBridge.resetPeriodicBridges(next.periodicBridges);
       if (!state.multiplayer) {
         const rankAfterFall = racePosition(next);
         if (rankAfterFall !== next.rank) {
@@ -771,9 +1019,10 @@
     NARROW_SHOULDER, STEEP_GRADE_DY, gradeTopDelta,
     CLIFF_EDGE_X, RESPAWN_SPEED, GUARD_SPEED,
     segmentAt, surfaceAt, dangerZoneAt, safePointById,
-    createRace, startRace, restartRace, stepRace,
+    createRace, startRace, restartRace, stepRace, retryFromSafePoint,
+    buildTrack, DEFAULT_TRACK_SPEC, levelTrack, trackOf, finishZOf, startZOf,
     racePosition, rivalGaps, RIVAL_DEFS, RIVAL_TUNING, RANK_NOTICE_SECONDS,
     resolveRivalTuning, rubberBandFactor, rivalTargetSpeed, stepRival,
-    clamp, lerp,
+    clamp, lerp, LinkedSwitch, PeriodicBridge, Levels,
   };
 });

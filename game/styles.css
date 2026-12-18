@@ -58,7 +58,7 @@ html, body {
 /* ---------- shared button look: raised candy pill, obvious to press ---------- */
 .actions button, #multiplayer-panel button, #room-bar button,
 #race-results button, #leaderboard-panel button, #thrill-button,
-#thrill-close, .thrill-choices button {
+#thrill-close, .thrill-choices button, .level-actions button {
   min-height: 48px; min-width: 44px;
   border: 2.5px solid var(--leaf-dark); border-radius: 999px;
   padding: 11px 20px; cursor: pointer;
@@ -71,14 +71,14 @@ html, body {
 }
 .actions button:hover, #multiplayer-panel button:hover, #room-bar button:hover,
 #race-results button:hover, #leaderboard-panel button:hover, #thrill-button:hover,
-#thrill-close:hover, .thrill-choices button:hover {
+#thrill-close:hover, .thrill-choices button:hover, .level-actions button:hover:not(:disabled) {
   transform: translateY(-2px); filter: brightness(1.05);
   box-shadow: 0 7px 0 var(--leaf-dark), 0 14px 24px rgba(20, 60, 35, .3),
     inset 0 2px 0 rgba(255, 255, 255, .8);
 }
 .actions button:active, #multiplayer-panel button:active, #room-bar button:active,
 #race-results button:active, #leaderboard-panel button:active, #thrill-button:active,
-#thrill-close:active, .thrill-choices button:active {
+#thrill-close:active, .thrill-choices button:active, .level-actions button:active:not(:disabled) {
   transform: translateY(3px); filter: brightness(.97);
   box-shadow: 0 1px 0 var(--leaf-dark), 0 4px 10px rgba(20, 60, 35, .25),
     inset 0 2px 6px rgba(13, 47, 22, .25);
@@ -466,4 +466,50 @@ body.no-race-controls #controls, body.no-race-controls #hint { display: none; }
   .lead { margin-top: 8px; line-height: 1.5; }
   .keys { margin-top: 10px; }
   .tip, .credit { display: none; }
+}
+
+/* Five levels (#54/#58): level entry under the main actions, in
+ * the same candy-capsule style as every other button (#45). */
+.level-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; position: relative; z-index: 2; max-width: min(1180px, 96vw); }
+.level-actions button { font-size: 13.5px; padding: 9px 14px; min-height: 44px; }
+.level-actions button:disabled {
+  opacity: .55; cursor: not-allowed; filter: grayscale(.5);
+  box-shadow: 0 3px 0 var(--leaf-dark), inset 0 2px 0 rgba(255,255,255,.6);
+}
+
+@media (max-width: 760px) {
+  /* Keep the level entry buttons above the room panel on phones. */
+  #overlay { gap: 10px; }
+  #overlay h1 { font-size: 54px; }
+  #overlay .tip { display: none; }
+  #overlay .lead { font-size: 14px; margin-top: 8px; }
+  #overlay .keys { margin-top: 10px; }
+  #overlay .keys span { padding: 6px 10px; font-size: 12px; }
+  .level-actions button { font-size: 13px; padding: 8px 14px; min-height: 44px; }
+}
+
+/* Five-level campaign menu (#58): five buttons must stay clear
+ * of the room panel on phones. */
+@media (max-width: 760px) {
+  #overlay { gap: 7px; }
+  .level-actions { gap: 6px; max-width: 94vw; }
+  .level-actions button { font-size: 11.5px; padding: 6px 9px; min-height: 44px; }
+}
+
+/* Five-level menu on phones (#58): keep all five level buttons
+ * clear of the multiplayer panel. */
+@media (max-width: 760px) {
+  #overlay { gap: 7px; padding-top: 10px; }
+  #overlay-card { padding: 14px 14px 12px; }
+  #overlay-card h1 { font-size: 40px; }
+  #overlay-card .lead { font-size: 13px; line-height: 1.45; }
+  #overlay-card .keys { display: none; }
+  .actions button { font-size: 19px; padding: 11px 40px; }
+  .level-actions {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    width: min(94vw, 420px);
+  }
+  .level-actions button { font-size: 11.5px; padding: 6px 8px; min-height: 44px; white-space: normal; }
+  #multiplayer-panel { padding: 14px 14px 12px; bottom: 8px; }
+  #multiplayer-panel p { display: none; }
 }

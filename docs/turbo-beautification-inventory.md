@@ -4,7 +4,7 @@
 
 **旧样子不用保留、可以全换。** 后续美化时每一项的造型、配色、材质、光影都可以整体替换，不需要保留旧外观；唯一要保留的是功能与可读性（例如按钮仍可点、文字仍可读、赛道仍可辨认）。勾选时在「换完」列把 `- [ ]` 改为 `- [x]`，并在对应 PR 里附该项换完后的截图。
 
-分类统计：人物 19 项（P01–P19）、建筑 49 项（B01–B49）、菜单 23 项（M01–M23）、按钮 31 项（U01–U31），合计 122 项。
+分类统计：人物 19 项（P01–P19）、建筑 51 项（B01–B51）、菜单 23 项（M01–M23）、按钮 37 项（U01–U37），合计 130 项。
 
 盘点方法：通读 `game/index.html`、`game/app.js`、`game/renderer3d.js`、`game/track3d.js`、`game/effects3d.js`、`game/race.js`、`game/multiplayer.js`、`game/styles.css`、`game/favicon.svg`，并在本地静态服务上用无头浏览器逐个入口打开核对（首页、刺激设置、排行榜、比赛中、城市段、完赛页，桌面与手机尺寸）。截图见 `docs/screenshots/issue42-*.jpg`。`tests/test_beautification_inventory.py` 会从源码提取按钮标识、菜单 id、场景种类与建模函数名，断言本清单逐项覆盖，防止漏项；新增可见元素时必须先补进本清单。
 
@@ -93,6 +93,8 @@
 | B47 | 漂移烟与草地尘 | 建筑 | `game/effects3d.js` `createEffects`（`spawnSmoke`、`softDotTexture`） | 多瓣蓬松烟雾精灵：漂移暖白烟/草地沙尘，柔边大粒子（#44 已换） | - [x] |
 | B48 | 加速火花 | 建筑 | `createEffects`（`spawnSpark`） | 四角星光加速火花：薄荷绿与金色交替，加速时向后喷（#44 已换） | - [x] |
 | B49 | 高速速度线 | 建筑 | `createEffects`（`updateSpeedLines`） | 高速速度线：加色混合、线头薄荷白线尾渐隐，高速时出现（#44 已换） | - [x] |
+| B50 | 联动分流门（#52/#54–#57） | 建筑 | `buildLinkedGates`（`linked-gates`、`linked-gate-post`、`linked-gate-banner`、`linked-gate-sign`、`linked-gate-plate`） | 同色双门+触发板：开门绿箭头升起、关门红叉落下，与美化版糖果材质同套（#58 集成新增） | - [x] |
+| B51 | 周期升降桥（#53/#56/#57） | 建筑 | `buildPeriodicBridges`（`periodic-bridges`、`periodic-bridge-deck`、`periodic-bridge-slab`、`periodic-bridge-sand`、`periodic-bridge-rail`、`periodic-bridge-post`、`periodic-bridge-banner`、`periodic-bridge-sign`、`periodic-bridge-signal`） | 升降桥面+沙色慢速带+红黄绿信号灯，与美化版建筑同套（#58 集成新增） | - [x] |
 
 ## 菜单（23 项，含面板、HUD 与提示）
 
@@ -124,7 +126,7 @@
 | M22 | 屏幕阅读器状态文本 | 菜单 | `#race-status`（`.sr-only`） | 视觉不可见实时状态文本，文案与可见状态一致（#45 已核对，无外观） | - [x] |
 | M23 | 慢帧画质提示 | 菜单 | `#quality-prompt`、`#quality-prompt-title`、`#quality-prompt-text` | 奶油纸面底部提示卡+可可描边，问继续最细腻还是切流畅（#46 方案 1 新增，同款糖果样式） | - [x] |
 
-## 按钮（31 项）
+## 按钮（37 项）
 
 全部为 `game/index.html` 静态按钮，样式在 `game/styles.css`（糖果立体胶囊钮：主按钮绿渐变+深绿底边、次按钮 `.quiet` 奶油纸面+可可描边、触控垫奶油圆盘、刺激档位选中绿填+✓+粗边；全部图标+文字、≥44px）。没有 JS 动态生成的按钮。
 
@@ -161,6 +163,12 @@
 | U29 | 设置流畅（`data-quality-choice="smooth"`） | 按钮 | `#thrill-panel` | 白纸档位钮，选中绿填+✓+粗边（#46 新增） | - [x] |
 | U30 | 继续最细腻（`#quality-keep`） | 按钮 | `#quality-prompt` | 绿色糖果立体胶囊钮 ≥52px（#46 新增） | - [x] |
 | U31 | 切流畅模式（`#quality-smooth`） | 按钮 | `#quality-prompt` | 奶油纸面次按钮 ≥52px（#46 新增） | - [x] |
+| U32 | 进入下一关（`#next-level-button`） | 按钮 | `#overlay .actions` | 糖果胶囊主按钮，通关后出现（#58 集成新增） | - [x] |
+| U33 | 第1关 · 山地热身（`#level1-button`） | 按钮 | `.level-actions` | 糖果胶囊按钮，未解锁禁用并写明解锁条件（#58 集成新增） | - [x] |
+| U34 | 第2关 · 城市联动门（`#level2-button`） | 按钮 | `.level-actions` | 糖果胶囊按钮，未解锁禁用并写明解锁条件（#58 集成新增） | - [x] |
+| U35 | 第3关 · 岔路选择（`#level3-button`） | 按钮 | `.level-actions` | 糖果胶囊按钮，未解锁禁用并写明解锁条件（#58 集成新增） | - [x] |
+| U36 | 第4关 · 周期变化（`#level4-button`） | 按钮 | `.level-actions` | 糖果胶囊按钮，未解锁禁用并写明解锁条件（#58 集成新增） | - [x] |
+| U37 | 第5关 · 三段综合（`#level5-button`） | 按钮 | `.level-actions` | 糖果胶囊按钮，未解锁禁用并写明解锁条件（#58 集成新增） | - [x] |
 
 ## 核对记录（#42 盘点时）
 
@@ -178,3 +186,5 @@
 - #45 菜单和按钮美化：M01–M22、U01–U27 已全部换完并勾选，截图见 `docs/screenshots/issue45-*.jpg`（首页、刺激设置、排行榜、大厅/名次示例数据、完赛、比赛中 HUD 与触控垫、倒计时、断线横幅、WebGL 失败，桌面与手机）。统一奶油纸面面板+可可描边+糖果条纹，按钮为立体糖果胶囊（悬停抬起、按下下沉、焦点蓝圈、禁用虚线斜纹、选中带✓），正文对比 ≥4.5:1、触控区 ≥44px（量测见 PR）。真实联机面板与真机触控待用户验收。
 
 - #46 集成检查：#43/#44/#45 合并后清单全勾；用户 2026-12-18 确认画质方案 1（锁定最细腻+慢帧弹提示），新增 M23、U28–U31 并同款样式勾选，清单 122/122。核对记录见 `docs/turbo-finest-visual-check.md`，截图见 `docs/screenshots/issue46-*.jpg`。真机核对未做。
+
+- #58 五关集成：新增 B50 联动分流门、B51 周期升降桥、U32–U37 五关按钮，沿用美化版造型材质与按钮样式并勾选，清单 130/130。

@@ -59,8 +59,14 @@ class GamePageTests(unittest.TestCase):
             self.assertNotIn(unconfirmed, text)
 
     def test_scope_and_original_art(self):
-        # #29/#30/#31 add danger, danger-audio and thrill-settings.
-        self.assertEqual(["race.js", "danger.js", "danger-audio.js",
+        # #29/#30/#31 add danger, danger-audio and thrill-settings;
+        # #52 adds linked-switch, #53 periodic-bridge, #54 levels
+        # (all loaded before race.js); #55-#57 add the level 3-5
+        # modules after it, #58 the campaign module.
+        self.assertEqual(["linked-switch.js", "periodic-bridge.js",
+                          "levels.js", "race.js",
+                          "level3.js", "level4.js", "level5.js", "campaign.js",
+                          "danger.js", "danger-audio.js",
                           "thrill-settings.js", "track3d.js", "app.js",
                           "multiplayer.js"],
                          [x.get("src") for x in self.tags("script")])
