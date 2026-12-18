@@ -52,7 +52,17 @@
   const raceOptions = () => ({
     linkedSwitches: gatesEnabled, periodicBridges: bridgeEnabled,
   });
-  let state = R.createRace(raceOptions());
+  // Level 3 fork-choice level (#55): independent entry ?level=3,
+  // a self-contained module (game/level3.js) on the coast section.
+  // Minimal registration, decoupled from the level 1/2 work (#54);
+  // serialising the five levels is #58.  Single-player only: a
+  // room replaces the state with a multiplayer race as before.
+  const Level3 = window.TurboLevel3;
+  const level3Enabled = Boolean(Level3)
+    && (params.get("level") === "3" || params.has("level3"));
+  const createInitialState = () => (level3Enabled
+    ? Level3.createLevel3Race(R) : R.createRace(raceOptions()));
+  let state = createInitialState();
   let clock = 0;
   let renderer3d = null;
   // Danger tension (#29): pure sensing in danger.js, drawn here as an
@@ -118,6 +128,7 @@
         race: R,
         track3d: window.TurboTrack3D,
         qualityMode,
+        gateConfigs: level3Enabled ? Level3.GATES : [],
         onContextLost: showWebglFallback,
         onContextRestored: () => {
           rendererFailed = false;
@@ -233,7 +244,10 @@
     drawDanger();
 
     const pad = clamp(W * 0.025, 12, 30);
-    const progress = clamp((state.position - 1600) / (R.FINISH_Z - 1600), 0, 1);
+    const progressStart = state.level3 ? state.level3.startZ : 1600;
+    const progressFinish = state.level3 ? state.level3.finishZ : R.FINISH_Z;
+    const progress = clamp(
+      (state.position - progressStart) / (progressFinish - progressStart), 0, 1);
     const railW = Math.min(W * 0.52, 560);
     const railX = W / 2 - railW / 2;
     const railY = pad + 6;
@@ -242,7 +256,8 @@
     roundRect(railX, railY - 3, railW * progress, 6, 3, "#3dff9a");
     for (const rival of state.rivals) {
       circle(
-        railX + railW * clamp((rival.position - 1600) / (R.FINISH_Z - 1600), 0, 1),
+        railX + railW * clamp(
+          (rival.position - progressStart) / (progressFinish - progressStart), 0, 1),
         railY, 5, rival.color || "#3b82c4",
       );
     }
@@ -436,14 +451,35 @@
     if (dangerAudio && (state.phase === "ready" || state.phase === "finished")) {
       dangerAudio.stop();
     }
+    // Level 3 is single-player: the room panel would only cover
+    // the level card, so hide it while a level state is shown.
+    const roomPanel = document.getElementById("multiplayer-panel");
+    if (roomPanel) roomPanel.style.display = state.level3 ? "none" : "";
     const hint = document.getElementById("hint");
     hint.style.display = state.phase === "running" ? "" : "none";
     hint.textContent = state.multiplayer
       ? "← / → 或 A / D 转向 · 空格漂移/刹车"
-      : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
+      : state.level3
+        ? "第3关：连压两块触发板保持快线，绕开一块换安全路线 · R 重开本关"
+        : "← / → 或 A / D 转向 · 空格漂移/刹车 · R 重新开始 · Q 画质";
     if (state.phase === "ready" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "在房间大厅等待开始";
+    } else if (state.phase === "ready" && state.level3) {
+      overlay.hidden = false;
+      overlayCard.innerHTML = `
+        <p class="kicker">海岸桥梁 · 多岔路 · 压力 3/5</p>
+        <h1>第3关 · 岔路选择</h1>
+        <p class="lead">两道岔路都由联动分流门控制，你决定先开哪条：海岔门右开是木板桥近道、左开是主路发卡弯；崖岔门右开是悬崖外侧线、左开是内侧线。</p>
+        <div class="keys">
+          <span><b>连压两块触发板</b> 保持快线（木板桥 / 外侧线）</span>
+          <span><b>绕开一块触发板</b> 从草地换安全路线（主路 / 内侧线）</span>
+          <span>压一块换路、再压一块换回来，选错能改选</span>
+        </div>
+        <p class="tip">关着的门是软护栏，只会减速并把你导向开启一侧，不会卡死；掉下去回安全点继续。先开哪条、后开哪条由你决定，安全路线慢一点，快线要冒掉落的风险。五只对手中速紧追。</p>`;
+      startButton.hidden = false;
+      restartButton.hidden = true;
+      statusEl.textContent = "第3关准备好后开始";
     } else if (state.phase === "ready") {
       overlay.hidden = false;
       overlayCard.innerHTML = `
@@ -455,13 +491,32 @@
           <span><b>空格</b> 漂移/刹车</span>
           <span>手机按屏幕左/右，另有漂移按钮</span>
         </div>
-        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>`;
+        <p class="tip">弯道里按住漂移蓄力，松开就冲刺；发卡弯右侧有木板桥。桥边和悬崖弯道掉下去会回到最近的安全点继续，只损失一点时间。五只对手会全程紧追：失误会被超过，好走线、加速和近道能反超，左上角会报最近对手的差距。快掉下去或对手逼近时会有心跳和风声提醒，危险过去就安静下来。</p>
+        <p class="tip"><a href="?level=3">独立进入第3关 · 岔路选择（联动分流门）</a></p>`;
       startButton.hidden = false;
       restartButton.hidden = true;
       statusEl.textContent = "准备好后开始比赛";
     } else if (state.phase === "finished" && state.multiplayer) {
       overlay.hidden = true;
       statusEl.textContent = "正式名次以服务器结算为准";
+    } else if (state.phase === "finished" && state.level3) {
+      overlay.hidden = false;
+      const summary = Level3.level3Summary(state);
+      const place = summary.place || R.racePosition(state);
+      overlayCard.innerHTML = `
+        <p class="kicker">第3关 · 岔路选择 · 通关</p>
+        <h1 class="result">第 ${place} 名完赛</h1>
+        <p class="big-time">${fmt(summary.timeMs)} 秒</p>
+        <div class="keys">
+          <span>海岔门 <b>${summary.seaRoute}</b>（${summary.seaChoice}）</span>
+          <span>崖岔门 <b>${summary.cliffRoute}</b>（${summary.cliffChoice}）</span>
+          <span>出口加速箭头 <b>${summary.boostHit ? "吃到了" : "没吃到"}</b></span>
+          <span>掉落 <b>${summary.falls} 次</b></span>
+        </div>
+        <p class="tip"><a href="?level=3">再跑一次第3关，换个开启顺序</a> · <a href="?">回正式赛道</a></p>`;
+      startButton.hidden = true;
+      restartButton.hidden = false;
+      statusEl.textContent = `第3关通关，第 ${place} 名，用时 ${fmt(summary.timeMs)} 秒`;
     } else if (state.phase === "finished") {
       overlay.hidden = false;
       const place = state.finishPosition || R.racePosition(state);
@@ -541,7 +596,9 @@
     accumulator += dt;
     const step = 1 / 120;
     while (accumulator >= step) {
-      state = R.stepRace(state, input(), step);
+      state = state.level3 && !state.multiplayer
+        ? Level3.stepLevel3Race(R, state, input(), step)
+        : R.stepRace(state, input(), step);
       accumulator -= step;
     }
     maybeBridgeBeep();
@@ -615,7 +672,7 @@
   syncThrillUi();
 
   startButton.addEventListener("click", () => { begin(); state = R.startRace(state); });
-  restartButton.addEventListener("click", () => { begin(); state = R.startRace(R.restartRace(raceOptions())); });
+  restartButton.addEventListener("click", () => { begin(); state = R.startRace(createInitialState()); });
 
   const keys = { ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right",
     d: "right", D: "right", " ": "drift" };
@@ -625,7 +682,7 @@
       event.preventDefault(); begin(); state = R.startRace(state); return;
     }
     if (!state.multiplayer && (event.key === "r" || event.key === "R")) {
-      begin(); state = R.startRace(R.restartRace(raceOptions())); return;
+      begin(); state = R.startRace(createInitialState()); return;
     }
     if (event.key === "q" || event.key === "Q") {
       const next = qualityModes[(qualityModes.indexOf(qualityMode) + 1) % qualityModes.length];
@@ -671,7 +728,7 @@
   ["pointerup", "pointercancel"].forEach((name) => hud.addEventListener(name, releaseScreen));
 
   if (params.has("demo")) {
-    state = { ...R.createRace(raceOptions()),
+    state = { ...createInitialState(),
       phase: params.get("phase") || "running",
       position: Number(params.get("z") || 30000), playerX: Number(params.get("x") || 0),
       speed: Number(params.get("speed") || 8000), elapsedMs: Number(params.get("ms") || 18420),
@@ -754,6 +811,7 @@
     get qualityMode() { return qualityMode; },
     danger: () => dangerVisual,
     bridgeBeeps: () => bridgeBeeps,
+    level3Summary: () => (state.level3 ? Level3.level3Summary(state) : null),
     setDangerTuning: (next) => dangerTracker.setTuning(next),
     thrillSettings: () => ({ ...thrill }),
     setThrillSettings: (next) => applyThrill(next),

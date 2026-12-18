@@ -994,13 +994,25 @@ function gateDoorTexture(open, color) {
   });
 }
 
-function buildLinkedGates(world, race) {
+function buildLinkedGates(world, race, extraConfigs = []) {
   const group = new THREE.Group();
   group.name = "linked-gates";
   group.visible = false;
   const doors = [];
-  const configs = race.LinkedSwitch ? race.LinkedSwitch.VALIDATION_GATES : [];
+  const configGroups = [];
+  // Validation gates (#52) plus any level gates the page passes in
+  // (#55 level 3); each config gets its own sub-group so sync can
+  // show only the groups the current race actually carries.
+  const seen = new Set();
+  const configs = [
+    ...(race.LinkedSwitch ? race.LinkedSwitch.VALIDATION_GATES : []),
+    ...extraConfigs,
+  ].filter((config) => !seen.has(config.id) && seen.add(config.id));
   for (const config of configs) {
+    const configGroup = new THREE.Group();
+    configGroup.name = `linked-gates-${config.id}`;
+    group.add(configGroup);
+    configGroups.push({ groupId: config.id, configGroup });
     const color = new THREE.Color(config.color);
     const frameMaterial = new THREE.MeshStandardMaterial({
       color, roughness: 0.55, emissive: color, emissiveIntensity: 0.18,
@@ -1043,7 +1055,7 @@ function buildLinkedGates(world, race) {
       gate.add(panel);
       doors.push({ groupId: config.id, side, panel, openMaterial, closedMaterial });
     }
-    group.add(gate);
+    configGroup.add(gate);
     // Lane tint over the gate zone: green on the open half, red on
     // the closed half, swapped with the doors so the route reads
     // from the fork approach.
@@ -1057,7 +1069,7 @@ function buildLinkedGates(world, race) {
       });
       tint.renderOrder = 1;
       tint.name = `linked-gate-tint-${side}`;
-      group.add(tint);
+      configGroup.add(tint);
       tints[side] = tint;
     }
     doors.push({ groupId: config.id, tints });
@@ -1071,7 +1083,7 @@ function buildLinkedGates(world, race) {
         transparent: true, opacity: 0.92,
       });
       plate.name = "linked-gate-plate";
-      group.add(plate);
+      configGroup.add(plate);
       doors.push({ groupId: config.id, plate });
       const signPoint = world.pointAt(segment * race.SEGMENT_LENGTH, -1.45);
       const sign = new THREE.Group();
@@ -1087,13 +1099,17 @@ function buildLinkedGates(world, race) {
       board.position.y = 4.6;
       board.name = "linked-gate-sign";
       sign.add(post, board);
-      group.add(sign);
+      configGroup.add(sign);
     }
   }
   function sync(state, clock) {
     const switches = state && state.linkedSwitches;
     group.visible = Boolean(switches);
     if (!switches) return;
+    for (const item of configGroups) {
+      item.configGroup.visible = switches.groups.some(
+        (gateGroup) => gateGroup.id === item.groupId);
+    }
     for (const item of doors) {
       const gateGroup = switches.groups.find((g) => g.id === item.groupId);
       if (!gateGroup) continue;
@@ -1468,6 +1484,7 @@ function createSnailModel(descriptor) {
 
 export function createRenderer({
   canvas, race, track3d, onContextLost, onContextRestored, qualityMode = "auto",
+  gateConfigs = [],
 }) {
   const world = track3d.createWorld(race);
   const renderer = new THREE.WebGLRenderer({
@@ -1501,7 +1518,7 @@ export function createRenderer({
 
   const track = buildTrackMeshes(world, race, track3d);
   scene.add(track.group);
-  const linkedGates = buildLinkedGates(world, race);
+  const linkedGates = buildLinkedGates(world, race, gateConfigs);
   scene.add(linkedGates.group);
   const periodicBridges = buildPeriodicBridges(world, race);
   scene.add(periodicBridges.group);
