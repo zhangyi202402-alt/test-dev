@@ -57,6 +57,35 @@ const ASSETS = [
   ["/multiplayer.js", "TurboMultiplayer"],
   ["/favicon.svg", "<svg"],
 ];
+/*
+ * Expected Content-Type per static asset.  A wrong type (for example
+ * application/octet-stream) or Content-Disposition: attachment makes
+ * browsers download the page or script instead of running the game, so
+ * the static stage fails loudly and names the offending file.
+ */
+const EXPECTED_CONTENT_TYPES = [
+  [/^\/$/, ["text/html"]],
+  [/\.css$/, ["text/css"]],
+  [/\.js$/, ["application/javascript", "text/javascript"]],
+  [/\.svg$/, ["image/svg+xml"]],
+];
+
+export function assertStaticHeaders(path, headers) {
+  const disposition = headers.get("content-disposition") || "";
+  if (/(^|;)\s*attachment\b/i.test(disposition))
+    fail("static", `${path} 带 Content-Disposition: attachment，`
+      + "浏览器会把它当文件下载而不是打开游戏。");
+  const expected = EXPECTED_CONTENT_TYPES
+    .find(([pattern]) => pattern.test(path))?.[1];
+  if (!expected) return;
+  const actual = (headers.get("content-type") || "")
+    .split(";")[0].trim().toLowerCase();
+  if (!expected.includes(actual))
+    fail("static", `${path} 的 Content-Type 是 `
+      + `${actual || "（缺失）"}，应为 ${expected.join(" 或 ")}，`
+      + "类型不对浏览器可能下载而不是打开。");
+}
+
 const REPORT_INTERVAL_MS = 200;    // server refuses faster than 40 ms
 const GUEST_BRAKE_MS = 2500;
 
@@ -267,10 +296,12 @@ export async function runAcceptance({ baseUrl, skipLeaderboard }, log = console.
     const text = await response.text();
     if (response.status !== 200)
       fail("static", `${path} 返回 ${response.status}，不是 200。`);
+    assertStaticHeaders(path, response.headers);
     if (!text.includes(marker))
       fail("static", `${path} 里没有预期的内容标记，可能不是本游戏的资源。`);
   }
-  pass("static", `首页和 ${ASSETS.length - 1} 个关键静态资源都是 200 且内容对得上`);
+  pass("static", `首页和 ${ASSETS.length - 1} 个关键静态资源都是 200、`
+    + "Content-Type 正确且无 attachment 下载头，内容对得上");
 
   /* create-room, then the share link a friend would receive. */
   const created = await fetchOrFail("create-room", `${baseUrl}/api/rooms`,
